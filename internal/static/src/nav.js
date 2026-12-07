@@ -7,6 +7,34 @@ export const navState = {
   timerange: 60,
 };
 
+function addUserCategory() {
+  if (!state.plotMgr.plots.some((p) => p.hasTag("user"))) {
+    return;
+  }
+
+  const group = document.querySelector("#navCategories .btn-group");
+  if (!group || document.getElementById("tag-user")) {
+    return;
+  }
+
+  const input = document.createElement("input");
+  input.type = "checkbox";
+  input.className = "btn-check";
+  input.id = "tag-user";
+  input.dataset.tag = "user";
+  input.autocomplete = "off";
+
+  const label = document.createElement("label");
+  label.className = "btn btn-sm btn-outline-secondary";
+  label.htmlFor = "tag-user";
+  label.title = "Alt+Click to show only this category";
+  label.dataset.bsToggle = "tooltip";
+  label.dataset.bsDelay = '{"show":100,"hide":100}';
+  label.textContent = "User";
+
+  group.append(input, label);
+}
+
 export function updateVisibility() {
   const tagInputs = Array.from(
     document.querySelectorAll("#navCategories input[data-tag]")
@@ -58,6 +86,7 @@ export function initNav(onUpdate) {
   });
 
   // Plot tags toggling.
+  addUserCategory();
   const tagInputs = Array.from(
     document.querySelectorAll("#navCategories input[data-tag]")
   );

@@ -5,6 +5,26 @@ import (
 	"testing"
 )
 
+func TestTimeSeriesPlotConfigBuildTagsUserPlot(t *testing.T) {
+	plot, err := (TimeSeriesPlotConfig{
+		Name: "custom",
+		Series: []TimeSeries{{
+			Name:     "value",
+			GetValue: func() float64 { return 0 },
+		}},
+	}).Build()
+	if err != nil {
+		t.Fatalf("Build() returned err = %v", err)
+	}
+
+	for _, tag := range plot.timeseries.Plot.Tags {
+		if tag == "user" {
+			return
+		}
+	}
+	t.Fatalf("Build() tags = %v, want user tag", plot.timeseries.Plot.Tags)
+}
+
 func TestTimeSeriesPlotConfigErrors(t *testing.T) {
 	t.Run("empty name", func(t *testing.T) {
 		tsb := TimeSeriesPlotConfig{}
