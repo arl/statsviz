@@ -166,7 +166,7 @@ func (p TimeSeriesPlotConfig) Build() (TimeSeriesPlot, error) {
 				Title:    p.Title,
 				Type:     string(p.Type),
 				InfoText: p.InfoText,
-				Tags:     []string{"user"},
+				Tags:     []string{plot.TagUser},
 				Layout: plot.ScatterLayout{
 					BarMode: string(p.BarMode),
 					Yaxis: plot.ScatterYAxis{

@@ -90,7 +90,7 @@ class Plot {
   }
 
   hasTag(tag) {
-    return this.#cfg.tags.includes(tag);
+    return this.#cfg.tags?.includes(tag) ?? false;
   }
 
   matches(query) {

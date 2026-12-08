@@ -16,6 +16,10 @@ const (
 	tagScheduler tag = "scheduler"
 	tagCPU       tag = "cpu"
 	tagMisc      tag = "misc"
+
+	// TagUser is the tag of plots registered by users. Exported because
+	// user plots are built by the root package, outside this package.
+	TagUser tag = "user"
 )
 
 type description struct {
