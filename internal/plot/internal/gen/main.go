@@ -39,7 +39,7 @@ type Series struct{ Name, Transform, Expr string }
 
 var (
 	metricRe = regexp.MustCompile(`/[a-z0-9/-]+:[a-z-]+`)
-	tagConst = map[string]string{"cpu": "tagCPU", "gc": "tagGC", "scheduler": "tagScheduler", "misc": "tagMisc", "user": "TagUser"}
+	tagConst = map[string]string{"cpu": "tagCPU", "gc": "tagGC", "scheduler": "tagScheduler", "misc": "tagMisc"}
 	suffix   = map[string]string{"bytes": "B", "seconds": "s", "cpu-seconds": "s"}
 	phrase   = map[string]string{
 		"":        "%s",
