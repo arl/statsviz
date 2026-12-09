@@ -7,32 +7,23 @@ export const navState = {
   timerange: 60,
 };
 
-function addUserCategory() {
+// The User category markup lives in index.html (hidden with d-none);
+// reveal it only when a registered plot actually has the "user" tag.
+// Keeping the markup in index.html means main.js sets up its Bootstrap
+// tooltip on page load, like every other category button.
+function revealUserCategory() {
   if (!state.plotMgr.plots.some((p) => p.hasTag("user"))) {
     return;
   }
 
-  const group = document.querySelector("#navCategories .btn-group");
-  if (!group || document.getElementById("tag-user")) {
+  const input = document.getElementById("tag-user");
+  if (!input) {
     return;
   }
-
-  const input = document.createElement("input");
-  input.type = "checkbox";
-  input.className = "btn-check";
-  input.id = "tag-user";
-  input.dataset.tag = "user";
-  input.autocomplete = "off";
-
-  const label = document.createElement("label");
-  label.className = "btn btn-sm btn-outline-secondary";
-  label.htmlFor = "tag-user";
-  label.title = "Alt+Click to show only this category";
-  label.dataset.bsToggle = "tooltip";
-  label.dataset.bsDelay = '{"show":100,"hide":100}';
-  label.textContent = "User";
-
-  group.append(input, label);
+  input.classList.remove("d-none");
+  document
+    .querySelector('label[for="tag-user"]')
+    ?.classList.remove("d-none");
 }
 
 export function updateVisibility() {
@@ -86,7 +77,7 @@ export function initNav(onUpdate) {
   });
 
   // Plot tags toggling.
-  addUserCategory();
+  revealUserCategory();
   const tagInputs = Array.from(
     document.querySelectorAll("#navCategories input[data-tag]")
   );
