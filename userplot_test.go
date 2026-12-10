@@ -2,8 +2,28 @@ package statsviz
 
 import (
 	"errors"
+	"slices"
 	"testing"
+
+	"github.com/arl/statsviz/internal/plot"
 )
+
+func TestTimeSeriesPlotConfigBuildTagsUserPlot(t *testing.T) {
+	userPlot, err := (TimeSeriesPlotConfig{
+		Name: "custom",
+		Series: []TimeSeries{{
+			Name:     "value",
+			GetValue: func() float64 { return 0 },
+		}},
+	}).Build()
+	if err != nil {
+		t.Fatalf("Build() returned err = %v", err)
+	}
+
+	if !slices.Contains(userPlot.timeseries.Plot.Tags, plot.TagUser) {
+		t.Fatalf("Build() tags = %v, want %q tag", userPlot.timeseries.Plot.Tags, plot.TagUser)
+	}
+}
 
 func TestTimeSeriesPlotConfigErrors(t *testing.T) {
 	t.Run("empty name", func(t *testing.T) {

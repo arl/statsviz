@@ -7,6 +7,25 @@ export const navState = {
   timerange: 60,
 };
 
+// The User category markup lives in index.html (hidden with d-none);
+// reveal it only when a registered plot actually has the "user" tag.
+// Keeping the markup in index.html means main.js sets up its Bootstrap
+// tooltip on page load, like every other category button. When no user
+// plots exist, remove the elements entirely: a hidden label would still
+// be the .btn-group's :last-child and strip the Misc button's rounded
+// right corners.
+function setupUserCategory() {
+  const input = document.getElementById("tag-user");
+  const label = document.querySelector('label[for="tag-user"]');
+  if (state.plotMgr.plots.some((p) => p.hasTag("user"))) {
+    input?.classList.remove("d-none");
+    label?.classList.remove("d-none");
+  } else {
+    input?.remove();
+    label?.remove();
+  }
+}
+
 export function updateVisibility() {
   const tagInputs = Array.from(
     document.querySelectorAll("#navCategories input[data-tag]")
@@ -58,6 +77,7 @@ export function initNav(onUpdate) {
   });
 
   // Plot tags toggling.
+  setupUserCategory();
   const tagInputs = Array.from(
     document.querySelectorAll("#navCategories input[data-tag]")
   );
