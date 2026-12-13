@@ -1,4 +1,5 @@
-FROM node:26-alpine
+# Keep the Node version in sync with .nvmrc, which CI builds dist.zip with.
+FROM node:22.23.5-alpine
 
 ARG UID=1000
 ARG GID=1000
