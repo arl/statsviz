@@ -157,11 +157,15 @@ class Plot {
     return this.#cfg.tags?.includes(tag) ?? false;
   }
 
+  // Reports whether the plot's name, title or one of its metrics (user plots
+  // have none) contains query, ignoring case.
   matches(query) {
     if (!query) return true;
-    if (!this.#cfg.metrics) return false;
     const q = query.toLowerCase();
-    return this.#cfg.metrics.some((m) => m.toLowerCase().includes(q));
+    const { name, title, metrics } = this.#cfg;
+    return [name, title, ...(metrics ?? [])].some((s) =>
+      s?.toLowerCase().includes(q),
+    );
   }
 
   setVisible(visible) {
