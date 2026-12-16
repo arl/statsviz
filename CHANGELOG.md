@@ -1,3 +1,27 @@
+Unreleased
+==============
+  * UI: draw plots with uPlot instead of Plotly:
+    - ~10x smaller assets (160kB instead of 1.4MB)
+    - much faster rendering, even with all plots visible
+    - restyled plots, in light and dark themes
+    - plots honor their own update frequency
+    - legend: click to show/hide a series, double-click to only show that one
+  * Add a 'user' plot category, shown when user plots are registered (#217)
+  * Fix navbar crash when a user plot is registered (#217)
+  * Reject nil custom time-series callbacks (#202)
+  * Generate plot definitions from runtime/metrics metadata (#209)
+  * Fix oversights and typos in plot definitions (#208)
+  * UI: fixes proposed by SonarQube (#196)
+  * Simplify docker release scripts (#197)
+  * Bump dependencies (#195, #220)
+
+v0.8.2 / 2026-08-29
+==============
+  * UI: reduce assets size by 40% (#185)
+    - bump npm dependencies, Plotly v4
+    - replace tippy with Bootstrap popovers
+  * Bump go-internal
+
 v0.8.1 / 2026-07-04
 ==============
   * Bump dependencies:

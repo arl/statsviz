@@ -37,8 +37,8 @@
 Visualize real time plots of your Go program [runtime/metrics](https://pkg.go.dev/runtime/metrics) including heap, objects, goroutines, GC pauses, scheduler and more.
 
 <div align="center">
-<img alt="statsviz ui" width="300px" height="auto" src="https://github.com/arl/statsviz/raw/readme-docs/window-light.png">
-<img alt="statsviz ui" width="300px" height="auto" src="https://github.com/arl/statsviz/raw/readme-docs/window-dark.png">
+<img alt="statsviz ui, light theme" width="400px" height="auto" src="https://github.com/arl/statsviz/raw/readme-docs/screenshots/window-light.png">
+<img alt="statsviz ui, dark theme" width="400px" height="auto" src="https://github.com/arl/statsviz/raw/readme-docs/screenshots/window-dark.png">
 </div>
 
 
@@ -136,127 +136,252 @@ Check out the API reference on [pkg.go.dev](https://pkg.go.dev/github.com/arl/st
 
 #### Top Bar
 
-<img alt="webui-annotated" src="https://github.com/arl/statsviz/raw/readme-docs/webui-annotated.png">
+<img alt="webui-annotated" src="https://github.com/arl/statsviz/raw/readme-docs/screenshots/webui-annotated.png">
 
 ##### Category Selector
 
-<img alt="menu-categories" src="https://github.com/arl/statsviz/raw/readme-docs/menu-categories.png">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://github.com/arl/statsviz/raw/readme-docs/screenshots/menu-categories-dark.png">
+  <img height="32" alt="menu-categories" src="https://github.com/arl/statsviz/raw/readme-docs/screenshots/menu-categories-light.png">
+</picture>
 
 Each plot belongs to one or more categories. The category selector allows you to filter the visible plots by categories.
+Alt+Click on a category to show only that one.
+
+##### Search
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://github.com/arl/statsviz/raw/readme-docs/screenshots/menu-search-dark.png">
+  <img height="32" alt="menu-search" src="https://github.com/arl/statsviz/raw/readme-docs/screenshots/menu-search-light.png">
+</picture>
+
+Only show the plots reading a [runtime/metrics](https://pkg.go.dev/runtime/metrics#hdr-Supported_metrics) metric whose name contains the typed text, for example `heap` or `/sched/`.
 
 ##### Visible Time Range
 
-<img alt="menu-timerange" src="https://github.com/arl/statsviz/raw/readme-docs/menu-timerange.png">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://github.com/arl/statsviz/raw/readme-docs/screenshots/menu-timerange-dark.png">
+  <img height="32" alt="menu-timerange" src="https://github.com/arl/statsviz/raw/readme-docs/screenshots/menu-timerange-light.png">
+</picture>
 
 Use the time range selector to define the visualized time span.
 
 ##### Show/Hide GC events
 
-<img alt="menu-gc-events" src="https://github.com/arl/statsviz/raw/readme-docs/menu-gc-events.png">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://github.com/arl/statsviz/raw/readme-docs/screenshots/menu-gc-events-dark.png">
+  <img height="32" alt="menu-gc-events" src="https://github.com/arl/statsviz/raw/readme-docs/screenshots/menu-gc-events-light.png">
+</picture>
 
 Show or hide the vertical lines representing garbage collection events.
 
 ##### Pause updates
 
-<img alt="menu-play" src="https://github.com/arl/statsviz/raw/readme-docs/menu-play.png">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://github.com/arl/statsviz/raw/readme-docs/screenshots/menu-play-dark.png">
+  <img height="32" alt="menu-play" src="https://github.com/arl/statsviz/raw/readme-docs/screenshots/menu-play-light.png">
+</picture>
 
 Pause or resume the plot updates.
 
 
 #### Plot Controls
 
-<img alt="webui-annotated" src="https://github.com/arl/statsviz/raw/readme-docs/plot-controls-annotated.png">
+<img alt="plot-controls-annotated" src="https://github.com/arl/statsviz/raw/readme-docs/screenshots/plot-controls-annotated.png">
+
+ - Hover a plot to see the values at that time.
+ - Click a series in the legend to show or hide it, double-click it to only show that series (double-click again to show them all).
+ - Use the buttons on the top right of each plot to download it as a PNG image, show information about the plot and the metrics it shows, or maximize it.
 
 
 ### Plots
 
 Which plots are visible depends on:
- - your Go version,since some plots are only available in newer versions.
+ - your Go version, since some plots are only available in newer versions.
  - what plot categories are currently selected. By default all plots are shown.
-
-#### Allocation and Free Rate
-
-<img width="50%" alt="alloc-free-rate" src="https://github.com/arl/statsviz/raw/readme-docs/plots/alloc-free-rate.png">
 
 #### CGO Calls
 
-<img width="50%" alt="cgo" src="https://github.com/arl/statsviz/raw/readme-docs/plots/cgo.png">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://github.com/arl/statsviz/raw/readme-docs/screenshots/plots/dark/cgo.png">
+  <img width="50%" alt="cgo" src="https://github.com/arl/statsviz/raw/readme-docs/screenshots/plots/light/cgo.png">
+</picture>
 
-#### CPU (GC)
+#### CPU (Garbage Collector)
 
-<img width="50%" alt="cpu-gc" src="https://github.com/arl/statsviz/raw/readme-docs/plots/cpu-gc.png">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://github.com/arl/statsviz/raw/readme-docs/screenshots/plots/dark/cpu-gc.png">
+  <img width="50%" alt="cpu-gc" src="https://github.com/arl/statsviz/raw/readme-docs/screenshots/plots/light/cpu-gc.png">
+</picture>
 
 #### CPU (Overall)
 
-<img width="50%" alt="cpu-overall" src="https://github.com/arl/statsviz/raw/readme-docs/plots/cpu-overall.png">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://github.com/arl/statsviz/raw/readme-docs/screenshots/plots/dark/cpu-overall.png">
+  <img width="50%" alt="cpu-overall" src="https://github.com/arl/statsviz/raw/readme-docs/screenshots/plots/light/cpu-overall.png">
+</picture>
 
 #### CPU (Scavenger)
 
-<img width="50%" alt="cpu-scavenger" src="https://github.com/arl/statsviz/raw/readme-docs/plots/cpu-scavenger.png">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://github.com/arl/statsviz/raw/readme-docs/screenshots/plots/dark/cpu-scavenger.png">
+  <img width="50%" alt="cpu-scavenger" src="https://github.com/arl/statsviz/raw/readme-docs/screenshots/plots/light/cpu-scavenger.png">
+</picture>
 
-#### Garbage Collection
+#### GC Memory Summary
 
-<img width="50%" alt="garbage-collection" src="https://github.com/arl/statsviz/raw/readme-docs/plots/garbage-collection.png">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://github.com/arl/statsviz/raw/readme-docs/screenshots/plots/dark/garbage-collection.png">
+  <img width="50%" alt="garbage-collection" src="https://github.com/arl/statsviz/raw/readme-docs/screenshots/plots/light/garbage-collection.png">
+</picture>
 
-#### GC Cycles
+#### GC Cleanups Queue
 
-<img width="50%" alt="gc-cycles" src="https://github.com/arl/statsviz/raw/readme-docs/plots/gc-cycles.png">
+Requires Go 1.26 or later.
 
-#### GC Pauses
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://github.com/arl/statsviz/raw/readme-docs/screenshots/plots/dark/gc-cleanups.png">
+  <img width="50%" alt="gc-cleanups" src="https://github.com/arl/statsviz/raw/readme-docs/screenshots/plots/light/gc-cleanups.png">
+</picture>
 
-<img width="50%" alt="gc-pauses" src="https://github.com/arl/statsviz/raw/readme-docs/plots/gc-pauses.png">
+#### Completed GC Cycles
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://github.com/arl/statsviz/raw/readme-docs/screenshots/plots/dark/gc-cycles.png">
+  <img width="50%" alt="gc-cycles" src="https://github.com/arl/statsviz/raw/readme-docs/screenshots/plots/light/gc-cycles.png">
+</picture>
+
+#### GC Finalizers Queue
+
+Requires Go 1.26 or later.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://github.com/arl/statsviz/raw/readme-docs/screenshots/plots/dark/gc-finalizers.png">
+  <img width="50%" alt="gc-finalizers" src="https://github.com/arl/statsviz/raw/readme-docs/screenshots/plots/light/gc-finalizers.png">
+</picture>
 
 #### GC Scan
 
-<img width="50%" alt="gc-scan" src="https://github.com/arl/statsviz/raw/readme-docs/plots/gc-scan.png">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://github.com/arl/statsviz/raw/readme-docs/screenshots/plots/dark/gc-scan.png">
+  <img width="50%" alt="gc-scan" src="https://github.com/arl/statsviz/raw/readme-docs/screenshots/plots/light/gc-scan.png">
+</picture>
 
-#### GC Stack Size
+#### Goroutines Stack Starting Size
 
-<img width="50%" alt="gc-stack-size" src="https://github.com/arl/statsviz/raw/readme-docs/plots/gc-stack-size.png">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://github.com/arl/statsviz/raw/readme-docs/screenshots/plots/dark/gc-stack-size.png">
+  <img width="50%" alt="gc-stack-size" src="https://github.com/arl/statsviz/raw/readme-docs/screenshots/plots/light/gc-stack-size.png">
+</picture>
 
 #### Goroutines
 
-<img width="50%" alt="goroutines" src="https://github.com/arl/statsviz/raw/readme-docs/plots/goroutines.png">
+Before Go 1.26, only shows the number of goroutines.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://github.com/arl/statsviz/raw/readme-docs/screenshots/plots/dark/goroutines.png">
+  <img width="50%" alt="goroutines" src="https://github.com/arl/statsviz/raw/readme-docs/screenshots/plots/light/goroutines.png">
+</picture>
+
+#### Heap Allocation & Free Rates
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://github.com/arl/statsviz/raw/readme-docs/screenshots/plots/dark/alloc-free-rate.png">
+  <img width="50%" alt="alloc-free-rate" src="https://github.com/arl/statsviz/raw/readme-docs/screenshots/plots/light/alloc-free-rate.png">
+</picture>
 
 #### Heap (Details)
 
-<img width="50%" alt="heap-details" src="https://github.com/arl/statsviz/raw/readme-docs/plots/heap-details.png">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://github.com/arl/statsviz/raw/readme-docs/screenshots/plots/dark/heap-details.png">
+  <img width="50%" alt="heap-details" src="https://github.com/arl/statsviz/raw/readme-docs/screenshots/plots/light/heap-details.png">
+</picture>
 
-#### Live Bytes
+#### Live Bytes in Heap
 
-<img width="50%" alt="live-bytes" src="https://github.com/arl/statsviz/raw/readme-docs/plots/live-bytes.png">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://github.com/arl/statsviz/raw/readme-docs/screenshots/plots/dark/live-bytes.png">
+  <img width="50%" alt="live-bytes" src="https://github.com/arl/statsviz/raw/readme-docs/screenshots/plots/light/live-bytes.png">
+</picture>
 
-#### Live Objects
+#### Live Objects in Heap
 
-<img width="50%" alt="live-objects" src="https://github.com/arl/statsviz/raw/readme-docs/plots/live-objects.png">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://github.com/arl/statsviz/raw/readme-docs/screenshots/plots/dark/live-objects.png">
+  <img width="50%" alt="live-objects" src="https://github.com/arl/statsviz/raw/readme-docs/screenshots/plots/light/live-objects.png">
+</picture>
 
 #### Memory Classes
 
-<img width="50%" alt="memory-classes" src="https://github.com/arl/statsviz/raw/readme-docs/plots/memory-classes.png">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://github.com/arl/statsviz/raw/readme-docs/screenshots/plots/dark/memory-classes.png">
+  <img width="50%" alt="memory-classes" src="https://github.com/arl/statsviz/raw/readme-docs/screenshots/plots/light/memory-classes.png">
+</picture>
 
 #### MSpan/MCache
 
-<img width="50%" alt="mspan-mcache" src="https://github.com/arl/statsviz/raw/readme-docs/plots/mspan-mcache.png">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://github.com/arl/statsviz/raw/readme-docs/screenshots/plots/dark/mspan-mcache.png">
+  <img width="50%" alt="mspan-mcache" src="https://github.com/arl/statsviz/raw/readme-docs/screenshots/plots/light/mspan-mcache.png">
+</picture>
 
-#### Mutex Wait
+#### Mutex Wait Time
 
-<img width="50%" alt="mutex-wait" src="https://github.com/arl/statsviz/raw/readme-docs/plots/mutex-wait.png">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://github.com/arl/statsviz/raw/readme-docs/screenshots/plots/dark/mutex-wait.png">
+  <img width="50%" alt="mutex-wait" src="https://github.com/arl/statsviz/raw/readme-docs/screenshots/plots/light/mutex-wait.png">
+</picture>
 
-#### Runnable Time
+#### Time Goroutines Spend in 'Runnable' State
 
-<img width="50%" alt="runnable-time" src="https://github.com/arl/statsviz/raw/readme-docs/plots/runnable-time.png">
-
-#### Scheduling Events
-
-<img width="50%" alt="sched-events" src="https://github.com/arl/statsviz/raw/readme-docs/plots/sched-events.png">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://github.com/arl/statsviz/raw/readme-docs/screenshots/plots/dark/runnable-time.png">
+  <img width="50%" alt="runnable-time" src="https://github.com/arl/statsviz/raw/readme-docs/screenshots/plots/light/runnable-time.png">
+</picture>
 
 #### Size Classes
 
-<img width="50%" alt="size-classes" src="https://github.com/arl/statsviz/raw/readme-docs/plots/size-classes.png">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://github.com/arl/statsviz/raw/readme-docs/screenshots/plots/dark/size-classes.png">
+  <img width="50%" alt="size-classes" src="https://github.com/arl/statsviz/raw/readme-docs/screenshots/plots/light/size-classes.png">
+</picture>
 
-#### GC Pauses
+#### Stop-the-world Stopping Latencies (GC)
 
-<img width="50%" alt="gc-pauses" src="https://github.com/arl/statsviz/raw/readme-docs/plots/gc-pauses.png">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://github.com/arl/statsviz/raw/readme-docs/screenshots/plots/dark/stopping-pauses-gc.png">
+  <img width="50%" alt="stopping-pauses-gc" src="https://github.com/arl/statsviz/raw/readme-docs/screenshots/plots/light/stopping-pauses-gc.png">
+</picture>
+
+#### Stop-the-world Stopping Latencies (Other)
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://github.com/arl/statsviz/raw/readme-docs/screenshots/plots/dark/stopping-pauses-other.png">
+  <img width="50%" alt="stopping-pauses-other" src="https://github.com/arl/statsviz/raw/readme-docs/screenshots/plots/light/stopping-pauses-other.png">
+</picture>
+
+#### Threads
+
+Requires Go 1.26 or later.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://github.com/arl/statsviz/raw/readme-docs/screenshots/plots/dark/threads.png">
+  <img width="50%" alt="threads" src="https://github.com/arl/statsviz/raw/readme-docs/screenshots/plots/light/threads.png">
+</picture>
+
+#### Stop-the-world Pause Latencies (Total)
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://github.com/arl/statsviz/raw/readme-docs/screenshots/plots/dark/total-pauses-gc.png">
+  <img width="50%" alt="total-pauses-gc" src="https://github.com/arl/statsviz/raw/readme-docs/screenshots/plots/light/total-pauses-gc.png">
+</picture>
+
+#### Stop-the-world Pause Latencies (Other)
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://github.com/arl/statsviz/raw/readme-docs/screenshots/plots/dark/total-pauses-other.png">
+  <img width="50%" alt="total-pauses-other" src="https://github.com/arl/statsviz/raw/readme-docs/screenshots/plots/light/total-pauses-other.png">
+</picture>
 
 
 ### User Plots
