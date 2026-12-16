@@ -1,4 +1,6 @@
-import { Plot, gcEventShape } from "./plot.js";
+import { Plot, gcEventShapes } from "./plot.js";
+import { themes } from "./plotConfig.js";
+import * as theme from "./theme.js";
 
 function debounce(fn, delay) {
   let timer = null;
@@ -48,9 +50,10 @@ export default class PlotManager {
     const now = data.times[data.times.length - 1];
     const xrange = [now - timeRange * 1000, now];
 
-    // GC events shape, shared by all plots showing them.
+    // GC events shapes, shared by all plots showing them.
+    const tokens = themes[theme.getThemeMode()];
     const gc = gcEnabled
-      ? gcEventShape(data.events.get("lastgc") ?? [], xrange)
+      ? gcEventShapes(data.events.get("lastgc") ?? [], xrange, tokens)
       : null;
 
     // Record the new data in all visible plots, which is cheap, and queue

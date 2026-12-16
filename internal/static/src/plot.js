@@ -3,7 +3,9 @@ import {
   defaultPlotHeight,
   newConfigObject,
   newLayoutObject,
-  themeColors,
+  seriesColor,
+  themedColorscale,
+  themes,
 } from "./plotConfig.js";
 import { formatFunction } from "./utils.js";
 import Plotly from "plotly.js-cartesian-dist";
@@ -13,6 +15,10 @@ import Plotly from "plotly.js-cartesian-dist";
 // stepped area instead: a single SVG path per series, which looks the same at
 // that scale.
 const minBarWidth = 4;
+
+// Minimum average spacing between GC events, in pixels, to draw them as lines
+// over the whole plot height.
+const minGCSpacing = 6;
 
 // Bucket edges are stored in cfg.custom_data.
 const heatmapBucketLabel = (bucket, edges, formatYUnit) => {
@@ -25,23 +31,55 @@ const heatmapBucketLabel = (bucket, edges, formatYUnit) => {
   return `[${formatYUnit(edges[bucket - 1])}, ${formatYUnit(edges[bucket])})`;
 };
 
+// Heatmap colors are log-scaled, so that rare buckets (the latency tail)
+// remain visible next to the busiest ones. The colorbar gets a tick per
+// decade.
+const decadeLabels = [
+  "1",
+  "10",
+  "100",
+  "1k",
+  "10k",
+  "100k",
+  "1M",
+  "10M",
+  "100M",
+  "1G",
+];
+
+const logCount = (v) => Math.log10(1 + v);
+
+const colorbarTicks = (max) => {
+  const tickvals = [];
+  const ticktext = [];
+  for (let i = 0; i < decadeLabels.length && 10 ** i <= Math.max(max, 1); i++) {
+    tickvals.push(logCount(10 ** i));
+    ticktext.push(decadeLabels[i]);
+  }
+  return { tickvals, ticktext };
+};
+
+const withAlpha = (color, alpha) => {
+  const n = Number.parseInt(color.slice(1), 16);
+  return `rgba(${(n >> 16) & 255},${(n >> 8) & 255},${n & 255},${alpha})`;
+};
+
 const plotsDiv = document.getElementById("plots");
 
 class Plot {
   #htmlElt;
   #plotlyLayout;
   #plotlyConfig;
-  #lastData;
-  #updateCount;
-  #maximized;
+  #maximized = false;
   #cfg;
-  #dataTemplate;
-  #cachedWidth;
+  #tokens;
+  #cachedWidth = null;
   #inViewport = false;
   #observer;
+  #updateCount = 0;
   #bucketLabels;
   #heatmapHoverText;
-  #heatmapHoverCols;
+  #heatmapHoverCols = -1;
 
   // Latest data received, and whether it has been drawn yet. Traces are only
   // built when the plot is actually drawn: plots that are off-screen cost
@@ -50,50 +88,18 @@ class Plot {
   #dirty = false;
 
   constructor(cfg) {
-    cfg.layout.paper_bgcolor = themeColors[theme.getThemeMode()].paper_bgcolor;
-    cfg.layout.plot_bgcolor = themeColors[theme.getThemeMode()].plot_bgcolor;
-    cfg.layout.font_color = themeColors[theme.getThemeMode()].font_color;
-
-    this.#maximized = false;
     this.#cfg = cfg;
-    this.#updateCount = 0;
-    this.#dataTemplate = [];
-    this.#lastData = [{ x: new Date() }];
-    this.#cachedWidth = null;
+    this.#tokens = themes[theme.getThemeMode()];
 
-    if (this.#cfg.type == "heatmap") {
-      const hover = this.#cfg.hover;
-      const formatYUnit = formatFunction(hover.yunit);
-      const edges = this.#cfg.custom_data;
+    if (cfg.type == "heatmap") {
+      const formatYUnit = formatFunction(cfg.hover.yunit);
+      const edges = cfg.custom_data;
       this.#bucketLabels = edges.map((_, y) =>
         heatmapBucketLabel(y, edges, formatYUnit),
       );
-      this.#heatmapHoverCols = -1;
-      this.#dataTemplate.push({
-        type: "heatmap",
-        x: null,
-        y: this.#cfg.buckets,
-        z: null,
-        showlegend: false,
-        colorscale: this.#cfg.colorscale,
-        hoverongaps: false,
-        hovertemplate:
-          `<b>${hover.yname}</b>: %{text}<br>` +
-          `<b>${hover.zname}</b>: %{z}<extra></extra>`,
-      });
-    } else {
-      this.#dataTemplate = this.#cfg.subplots.map((subplot) => {
-        return {
-          type: this.#cfg.type,
-          x: null,
-          y: null,
-          name: subplot.name,
-          hovertemplate: `<b>${subplot.unitfmt}</b>`,
-        };
-      });
     }
 
-    this.#plotlyLayout = newLayoutObject(cfg, this.#maximized);
+    this.#plotlyLayout = newLayoutObject(cfg, this.#maximized, this.#tokens);
     this.#plotlyConfig = newConfigObject(cfg, this.#maximized);
   }
 
@@ -140,10 +146,9 @@ class Plot {
 
     // Pass a single data with no data to create an empty plot (this removes
     // the 'bad time formatting' warning at startup).
-
     Plotly.newPlot(
       this.#htmlElt,
-      this.#lastData,
+      [{ x: [new Date()], showlegend: false, hoverinfo: "skip" }],
       this.#plotlyLayout,
       this.#plotlyConfig,
     );
@@ -152,6 +157,22 @@ class Plot {
       .split("\n")
       .map((line) => `<p>${line}</p>`)
       .join("");
+  }
+
+  // Records new data, without drawing it. gc holds the shapes showing GC
+  // events, shared by all plots. Returns whether the plot should be drawn now
+  // (with render), which depends on its update frequency and whether it's on
+  // screen.
+  update(xrange, data, gc, force) {
+    this.#latest = { xrange, data, gc };
+    this.#dirty = true;
+    this.#updateCount++;
+
+    const due =
+      force ||
+      this.#cfg.updateFreq == 0 ||
+      this.#updateCount % this.#cfg.updateFreq == 0;
+    return due && this.#inViewport;
   }
 
   #hovertextGrid(nCols) {
@@ -165,91 +186,184 @@ class Plot {
     return this.#heatmapHoverText;
   }
 
-  #extractData(xrange, data) {
-    const serie = data.series.get(this.#cfg.name);
+  #heatmapTraces(data) {
+    const counts = data.series.get(this.#cfg.name);
 
-    if (this.#cfg.type == "heatmap") {
-      this.#dataTemplate[0].x = data.times;
-      this.#dataTemplate[0].z = serie;
-      this.#dataTemplate[0].text = this.#hovertextGrid(data.times.length);
-      this.#dataTemplate[0].colorbar = { len: "350", lenmode: "pixels" };
-    } else {
-      // Width of a bar, would we draw bars.
-      const times = data.times;
-      const n = times.length;
-      const { l, r } = this.#plotlyLayout.margin;
-      const plotWidth = this.#cachedWidth - l - r;
-      const barWidth =
-        n > 1
-          ? (plotWidth * (times[n - 1] - times[n - 2])) /
-            (xrange[1] - xrange[0])
-          : Infinity;
-      const asSteps = barWidth < minBarWidth;
-      const stacked =
-        this.#cfg.layout.barmode === "stack" ||
-        this.#cfg.layout.barmode === "relative";
-
-      for (let i = 0; i < this.#dataTemplate.length; i++) {
-        const subplot = this.#cfg.subplots[i];
-        const trace = {
-          name: subplot.name,
-          hovertemplate: `<b>${subplot.unitfmt}</b>`,
-          x: times,
-          y: serie[i],
-          stackgroup: subplot.stackgroup,
-          hoveron: subplot.hoveron,
-          type: subplot.type || this.#cfg.type,
-          marker: { color: subplot.color },
-        };
-        if (trace.type === "bar" && asSteps) {
-          trace.type = "scatter";
-          trace.mode = "lines";
-          trace.line = { color: subplot.color, width: 1, shape: "hvh" };
-          if (stacked) {
-            trace.stackgroup = "bars";
-          } else {
-            trace.fill = "tozeroy";
-          }
-        }
-        this.#dataTemplate[i] = trace;
+    let max = 0;
+    const z = counts.map((row) => {
+      const out = new Float64Array(row.length);
+      for (let i = 0; i < row.length; i++) {
+        const v = row[i];
+        if (v > max) max = v;
+        out[i] = v > 0 ? logCount(v) : 0;
       }
-    }
-    return this.#dataTemplate;
+      return out;
+    });
+
+    // Empty buckets are transparent, so they show the plot background. Counts
+    // are integers, so the color ramp starts at 1.
+    const zmax = Math.max(logCount(max), 1);
+    const start = logCount(1) / zmax;
+    const ramp = themedColorscale(
+      this.#cfg.colorscale,
+      this.#tokens.heatmapRamp,
+    );
+    const colorscale = [
+      [0, "rgba(0,0,0,0)"],
+      [start * 0.99, "rgba(0,0,0,0)"],
+      ...ramp.map(([f, c]) => [start + (1 - start) * f, c]),
+    ];
+
+    const hover = this.#cfg.hover;
+    return [
+      {
+        type: "heatmap",
+        x: data.times,
+        y: this.#cfg.buckets,
+        z,
+        customdata: counts,
+        text: this.#hovertextGrid(data.times.length),
+        zauto: false,
+        zmin: 0,
+        zmax,
+        colorscale,
+        showlegend: false,
+        hovertemplate:
+          `<b>${hover.yname}</b>: %{text}<br>` +
+          `<b>${hover.zname}</b>: %{customdata}<extra></extra>`,
+        colorbar: {
+          ...colorbarTicks(max),
+          thickness: 10,
+          len: 0.92,
+          outlinewidth: 0,
+          tickfont: { size: 11, color: this.#tokens.inkSecondary },
+          ticks: "",
+          xpad: 8,
+        },
+      },
+    ];
   }
 
-  // Records new data, without drawing it. gc is the shape showing GC events,
-  // shared by all plots. Returns whether the plot should be drawn now (with
-  // render), which depends on its update frequency and whether it's on screen.
-  update(xrange, data, gc, force) {
-    this.#latest = { xrange, data, gc };
-    this.#dirty = true;
-    this.#updateCount++;
+  // Width of the plot area, in pixels.
+  #plotWidth() {
+    const { l, r } = this.#plotlyLayout.margin;
+    return this.#cachedWidth - l - r;
+  }
 
-    const due =
-      force ||
-      this.#cfg.updateFreq == 0 ||
-      this.#updateCount % this.#cfg.updateFreq == 0;
-    return due && this.#inViewport;
+  #seriesTraces(xrange, data) {
+    const cfg = this.#cfg;
+    const tokens = this.#tokens;
+    const times = data.times;
+    const serie = data.series.get(cfg.name);
+
+    // Width of a bar, would we draw bars.
+    const n = times.length;
+    const plotWidth = this.#plotWidth();
+    const barWidth =
+      n > 1
+        ? (plotWidth * (times[n - 1] - times[n - 2])) / (xrange[1] - xrange[0])
+        : Infinity;
+    const asSteps = barWidth < minBarWidth;
+    const stacked =
+      cfg.layout.barmode === "stack" || cfg.layout.barmode === "relative";
+
+    return cfg.subplots.map((subplot, i) => {
+      const color = seriesColor(tokens, i, subplot.color);
+      const type = subplot.type || cfg.type;
+      const trace = {
+        type,
+        x: times,
+        y: serie[i],
+        name: subplot.name,
+        hovertemplate: `<b>${subplot.unitfmt}</b>`,
+        stackgroup: subplot.stackgroup,
+        hoveron: subplot.hoveron,
+      };
+
+      if (type === "bar" && asSteps) {
+        trace.type = "scatter";
+        trace.mode = "lines";
+        trace.line = { color, width: 1, shape: "hvh" };
+        if (stacked) {
+          trace.stackgroup = "bars";
+          trace.fillcolor = withAlpha(color, 0.85);
+        } else {
+          trace.fill = "tozeroy";
+          trace.fillcolor = withAlpha(color, 0.3);
+        }
+      } else if (type === "bar") {
+        // A hairline in the surface color separates stacked segments.
+        trace.marker = { color, line: { color: tokens.surface, width: 1 } };
+      } else {
+        trace.mode = "lines";
+        trace.line = { color, width: 2 };
+        if (subplot.stackgroup) trace.fillcolor = withAlpha(color, 0.3);
+      }
+      return trace;
+    });
+  }
+
+  // A dot at the end of each line marks the latest value.
+  #endDots(series) {
+    const x = [];
+    const y = [];
+    const color = [];
+    for (const trace of series) {
+      if (trace.type !== "scatter" || trace.fill || trace.stackgroup) continue;
+      const n = trace.y.length;
+      if (n === 0 || !Number.isFinite(trace.y[n - 1])) continue;
+      x.push(trace.x[n - 1]);
+      y.push(trace.y[n - 1]);
+      color.push(trace.line.color);
+    }
+    if (x.length === 0) return [];
+    return [
+      {
+        type: "scatter",
+        mode: "markers",
+        x,
+        y,
+        marker: {
+          size: 8,
+          color,
+          line: { color: this.#tokens.surface, width: 2 },
+        },
+        cliponaxis: false,
+        showlegend: false,
+        hoverinfo: "skip",
+      },
+    ];
   }
 
   // Draws the latest data.
   render() {
     if (!this.#latest) return;
     const { xrange, data, gc } = this.#latest;
-    this.#lastData = this.#extractData(xrange, data);
 
-    // Update layout with the GC events shape if necessary.
-    if (this.#cfg.events != "") {
-      // Copied since Plotly writes into shapes.
-      this.#plotlyLayout.shapes = gc ? [{ ...gc }] : [];
+    let traces;
+    if (this.#cfg.type == "heatmap") {
+      traces = this.#heatmapTraces(data);
+    } else {
+      const series = this.#seriesTraces(xrange, data);
+      if (this.#cfg.layout.yaxis.integer) {
+        this.#setIntegerTicks(series);
+      }
+      traces = [...series, ...this.#endDots(series)];
     }
+    const shapes = [];
+    if (this.#cfg.events != "" && gc?.count > 0) {
+      // When GC events are too close to each other, full height lines would
+      // veil the plot: only keep the marks.
+      // Shapes are copied since Plotly writes into them.
+      if (this.#plotWidth() / gc.count >= minGCSpacing) {
+        shapes.push({ ...gc.lines });
+      }
+      shapes.push({ ...gc.marks });
+    }
+    this.#plotlyLayout.shapes = shapes;
 
     // Move the xaxis time range.
     this.#plotlyLayout.xaxis.range = xrange;
-
-    if (this.#cfg.layout.yaxis.integer) {
-      this.#setIntegerTicks();
-    }
 
     if (this.#maximized) {
       this.#plotlyConfig.responsive = true;
@@ -257,24 +371,23 @@ class Plot {
       this.#plotlyLayout.height = defaultPlotHeight;
       this.#plotlyConfig.responsive = false;
     }
-
     // Use cached width - only recalculated on resize
     this.#plotlyLayout.width = this.#cachedWidth;
 
-    this.#react();
+    Plotly.react(this.#htmlElt, traces, this.#plotlyLayout, this.#plotlyConfig);
     this.#dirty = false;
   }
 
   // On an integer axis (counts), automatic ticks are fine as long as the
   // values are large enough. For small values, force ticks on whole numbers
   // to avoid fractional ones (0.2, 0.4, etc.).
-  #setIntegerTicks() {
+  #setIntegerTicks(series) {
     // Sum the traces since they may be stacked.
     let max = 0;
-    const n = this.#lastData[0]?.y?.length ?? 0;
+    const n = series[0]?.y?.length ?? 0;
     for (let i = 0; i < n; i++) {
       let sum = 0;
-      for (const trace of this.#lastData) {
+      for (const trace of series) {
         sum += trace.y[i] ?? 0;
       }
       if (sum > max) max = sum;
@@ -298,14 +411,22 @@ class Plot {
     return this.#maximized;
   }
 
+  #rebuildLayout() {
+    this.#plotlyLayout = newLayoutObject(
+      this.#cfg,
+      this.#maximized,
+      this.#tokens,
+    );
+    this.#plotlyConfig = newConfigObject(this.#cfg, this.#maximized);
+  }
+
   maximize() {
     this.#maximized = true;
-    const plotsDiv = document.getElementById("plots", this.#maximized);
+    this.#rebuildLayout();
 
-    this.#plotlyLayout = newLayoutObject(this.#cfg, this.#maximized);
-    this.#plotlyConfig = newConfigObject(this.#cfg, this.#maximized);
-
-    this.#cachedWidth = plotsDiv.clientWidth;
+    // The card spans all grid columns.
+    this.#htmlElt.classList.add("maximized");
+    this.#cachedWidth = this.#htmlElt.clientWidth;
     this.#plotlyLayout.width = this.#cachedWidth;
     this.#plotlyLayout.height = plotsDiv.parentElement.clientHeight - 50;
 
@@ -314,10 +435,9 @@ class Plot {
 
   minimize() {
     this.#maximized = false;
+    this.#rebuildLayout();
 
-    this.#plotlyLayout = newLayoutObject(this.#cfg, this.#maximized);
-    this.#plotlyConfig = newConfigObject(this.#cfg, this.#maximized);
-
+    this.#htmlElt.classList.remove("maximized");
     this.#cachedWidth = this.#htmlElt.clientWidth;
     this.#plotlyLayout.width = this.#cachedWidth;
 
@@ -344,60 +464,60 @@ class Plot {
   }
 
   updateCachedWidth() {
-    if (this.#maximized) {
-      this.#cachedWidth = plotsDiv.clientWidth;
-    } else {
-      this.#cachedWidth = this.#htmlElt.clientWidth;
-    }
-  }
-
-  #react() {
-    Plotly.react(
-      this.#htmlElt,
-      this.#lastData,
-      this.#plotlyLayout,
-      this.#plotlyConfig,
-    );
+    this.#cachedWidth = this.#htmlElt.clientWidth;
   }
 
   updateTheme() {
-    const mode = theme.getThemeMode();
-    const { paper_bgcolor, plot_bgcolor, font_color } = themeColors[mode];
-
-    this.#cfg.layout.paper_bgcolor = paper_bgcolor;
-    this.#cfg.layout.plot_bgcolor = plot_bgcolor;
-    this.#cfg.layout.font_color = font_color;
-
-    Plotly.relayout(this.#htmlElt, {
-      paper_bgcolor: paper_bgcolor,
-      plot_bgcolor: plot_bgcolor,
-      "font.color": font_color,
-    });
+    this.#tokens = themes[theme.getThemeMode()];
+    const { width, height } = this.#plotlyLayout;
+    this.#rebuildLayout();
+    this.#plotlyLayout.width = width;
+    this.#plotlyLayout.height = height;
+    if (this.#latest) {
+      this.#dirty = true;
+      if (this.#inViewport) this.render();
+    } else {
+      Plotly.react(
+        this.#htmlElt,
+        this.#htmlElt.data,
+        this.#plotlyLayout,
+        this.#plotlyConfig,
+      );
+    }
   }
 }
 
-// Returns a shape showing GC events within xrange as vertical lines. All events
-// go in a single SVG path, rather than one SVG element each.
-const gcEventShape = (events, xrange) => {
-  let path = "";
+// Returns the shapes showing GC events within xrange: vertical lines over the
+// whole plot height, and short marks along the top edge. All events go in a
+// single SVG path per shape, rather than one SVG element each.
+const gcEventShapes = (events, xrange, tokens) => {
+  let lines = "";
+  let marks = "";
+  let count = 0;
   for (let i = events.length - 1; i >= 0; i--) {
     const t = events[i].getTime();
     if (t < xrange[0]) break;
     // x in data coordinates (ms), y in paper coordinates.
-    path += `M${t},0V1`;
+    lines += `M${t},0V1`;
+    marks += `M${t},0.975V1`;
+    count++;
   }
-  if (path === "") return null;
+
+  const common = { type: "path", xref: "x", yref: "paper" };
   return {
-    type: "path",
-    xref: "x",
-    yref: "paper",
-    path,
-    line: {
-      color: "rgb(55, 128, 191)",
-      width: 1,
-      dash: "longdashdot",
+    count,
+    lines: {
+      ...common,
+      path: lines,
+      layer: "below",
+      line: { color: tokens.gcLine, width: 1 },
+    },
+    marks: {
+      ...common,
+      path: marks,
+      line: { color: tokens.gcMark, width: 2 },
     },
   };
 };
 
-export { gcEventShape, Plot };
+export { gcEventShapes, Plot };
