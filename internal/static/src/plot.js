@@ -8,6 +8,12 @@ import {
 import { formatFunction } from "./utils.js";
 import Plotly from "plotly.js-cartesian-dist";
 
+// Bars narrower than this, in pixels, are unreadable, and Plotly draws each
+// one as a separate SVG element. Below that width, bar series are drawn as a
+// stepped area instead: a single SVG path per series, which looks the same at
+// that scale.
+const minBarWidth = 4;
+
 // Bucket edges are stored in cfg.custom_data.
 const heatmapBucketLabel = (bucket, edges, formatYUnit) => {
   if (bucket === 0) {
@@ -36,6 +42,12 @@ class Plot {
   #bucketLabels;
   #heatmapHoverText;
   #heatmapHoverCols;
+
+  // Latest data received, and whether it has been drawn yet. Traces are only
+  // built when the plot is actually drawn: plots that are off-screen cost
+  // nothing.
+  #latest = null;
+  #dirty = false;
 
   constructor(cfg) {
     cfg.layout.paper_bgcolor = themeColors[theme.getThemeMode()].paper_bgcolor;
@@ -114,8 +126,8 @@ class Plot {
     this.#observer = new IntersectionObserver((entries) => {
       entries.forEach((entry) => {
         this.#inViewport = entry.isIntersecting;
-        if (this.#inViewport) {
-          this.#react();
+        if (this.#inViewport && this.#dirty) {
+          this.render();
         }
       });
     });
@@ -153,7 +165,7 @@ class Plot {
     return this.#heatmapHoverText;
   }
 
-  #extractData(data) {
+  #extractData(xrange, data) {
     const serie = data.series.get(this.#cfg.name);
 
     if (this.#cfg.type == "heatmap") {
@@ -162,56 +174,95 @@ class Plot {
       this.#dataTemplate[0].text = this.#hovertextGrid(data.times.length);
       this.#dataTemplate[0].colorbar = { len: "350", lenmode: "pixels" };
     } else {
-      for (let i = 0; i < this.#dataTemplate.length; i++) {
-        this.#dataTemplate[i].x = data.times;
-        this.#dataTemplate[i].y = serie[i];
+      // Width of a bar, would we draw bars.
+      const times = data.times;
+      const n = times.length;
+      const { l, r } = this.#plotlyLayout.margin;
+      const plotWidth = this.#cachedWidth - l - r;
+      const barWidth =
+        n > 1
+          ? (plotWidth * (times[n - 1] - times[n - 2])) /
+            (xrange[1] - xrange[0])
+          : Infinity;
+      const asSteps = barWidth < minBarWidth;
+      const stacked =
+        this.#cfg.layout.barmode === "stack" ||
+        this.#cfg.layout.barmode === "relative";
 
-        this.#dataTemplate[i].stackgroup = this.#cfg.subplots[i].stackgroup;
-        this.#dataTemplate[i].hoveron = this.#cfg.subplots[i].hoveron;
-        this.#dataTemplate[i].type =
-          this.#cfg.subplots[i].type || this.#cfg.type;
-        this.#dataTemplate[i].marker = {
-          color: this.#cfg.subplots[i].color,
+      for (let i = 0; i < this.#dataTemplate.length; i++) {
+        const subplot = this.#cfg.subplots[i];
+        const trace = {
+          name: subplot.name,
+          hovertemplate: `<b>${subplot.unitfmt}</b>`,
+          x: times,
+          y: serie[i],
+          stackgroup: subplot.stackgroup,
+          hoveron: subplot.hoveron,
+          type: subplot.type || this.#cfg.type,
+          marker: { color: subplot.color },
         };
+        if (trace.type === "bar" && asSteps) {
+          trace.type = "scatter";
+          trace.mode = "lines";
+          trace.line = { color: subplot.color, width: 1, shape: "hvh" };
+          if (stacked) {
+            trace.stackgroup = "bars";
+          } else {
+            trace.fill = "tozeroy";
+          }
+        }
+        this.#dataTemplate[i] = trace;
       }
     }
     return this.#dataTemplate;
   }
 
-  update(xrange, data, shapes, force) {
-    this.#lastData = this.#extractData(data);
+  // Records new data, without drawing it. gc is the shape showing GC events,
+  // shared by all plots. Returns whether the plot should be drawn now (with
+  // render), which depends on its update frequency and whether it's on screen.
+  update(xrange, data, gc, force) {
+    this.#latest = { xrange, data, gc };
+    this.#dirty = true;
     this.#updateCount++;
-    if (
+
+    const due =
       force ||
       this.#cfg.updateFreq == 0 ||
-      this.#updateCount % this.#cfg.updateFreq == 0
-    ) {
-      // Update layout with vertical shapes if necessary.
-      if (this.#cfg.events != "") {
-        this.#plotlyLayout.shapes = shapes.get(this.#cfg.events);
-      }
+      this.#updateCount % this.#cfg.updateFreq == 0;
+    return due && this.#inViewport;
+  }
 
-      // Move the xaxis time range.
-      this.#plotlyLayout.xaxis.range = xrange;
+  // Draws the latest data.
+  render() {
+    if (!this.#latest) return;
+    const { xrange, data, gc } = this.#latest;
+    this.#lastData = this.#extractData(xrange, data);
 
-      if (this.#cfg.layout.yaxis.integer) {
-        this.#setIntegerTicks();
-      }
-
-      if (this.#maximized) {
-        this.#plotlyConfig.responsive = true;
-      } else {
-        this.#plotlyLayout.height = defaultPlotHeight;
-        this.#plotlyConfig.responsive = false;
-      }
-
-      // Use cached width - only recalculated on resize
-      this.#plotlyLayout.width = this.#cachedWidth;
-
-      if (this.#inViewport) {
-        this.#react();
-      }
+    // Update layout with the GC events shape if necessary.
+    if (this.#cfg.events != "") {
+      // Copied since Plotly writes into shapes.
+      this.#plotlyLayout.shapes = gc ? [{ ...gc }] : [];
     }
+
+    // Move the xaxis time range.
+    this.#plotlyLayout.xaxis.range = xrange;
+
+    if (this.#cfg.layout.yaxis.integer) {
+      this.#setIntegerTicks();
+    }
+
+    if (this.#maximized) {
+      this.#plotlyConfig.responsive = true;
+    } else {
+      this.#plotlyLayout.height = defaultPlotHeight;
+      this.#plotlyConfig.responsive = false;
+    }
+
+    // Use cached width - only recalculated on resize
+    this.#plotlyLayout.width = this.#cachedWidth;
+
+    this.#react();
+    this.#dirty = false;
   }
 
   // On an integer axis (counts), automatic ticks are fine as long as the
@@ -258,7 +309,7 @@ class Plot {
     this.#plotlyLayout.width = this.#cachedWidth;
     this.#plotlyLayout.height = plotsDiv.parentElement.clientHeight - 50;
 
-    this.#react();
+    this.render();
   }
 
   minimize() {
@@ -270,19 +321,26 @@ class Plot {
     this.#cachedWidth = this.#htmlElt.clientWidth;
     this.#plotlyLayout.width = this.#cachedWidth;
 
-    this.#react();
+    this.render();
   }
 
   resize() {
     this.updateCachedWidth();
-    const layoutUpdate = { width: this.#cachedWidth };
+    this.#plotlyLayout.width = this.#cachedWidth;
     if (this.#maximized) {
-      const plotsDiv = document.getElementById("plots");
-      layoutUpdate.height = plotsDiv.parentElement.clientHeight - 50;
+      this.#plotlyLayout.height = plotsDiv.parentElement.clientHeight - 50;
     } else {
-      layoutUpdate.height = defaultPlotHeight;
+      this.#plotlyLayout.height = defaultPlotHeight;
     }
-    Plotly.relayout(this.#htmlElt, layoutUpdate);
+    if (this.#latest) {
+      // Redraw rather than relayout: whether bars fit depends on the width.
+      this.render();
+    } else {
+      Plotly.relayout(this.#htmlElt, {
+        width: this.#plotlyLayout.width,
+        height: this.#plotlyLayout.height,
+      });
+    }
   }
 
   updateCachedWidth() {
@@ -318,26 +376,28 @@ class Plot {
   }
 }
 
-// Create 'vertical lines' shapes for each of the given timestamps.
-const createVerticalLines = (tss) => {
-  const shapes = [];
-  for (let i = 0, n = tss.length; i < n; i++) {
-    const d = tss[i];
-    shapes.push({
-      type: "line",
-      x0: d,
-      x1: d,
-      yref: "paper",
-      y0: 0,
-      y1: 1,
-      line: {
-        color: "rgb(55, 128, 191)",
-        width: 1,
-        dash: "longdashdot",
-      },
-    });
+// Returns a shape showing GC events within xrange as vertical lines. All events
+// go in a single SVG path, rather than one SVG element each.
+const gcEventShape = (events, xrange) => {
+  let path = "";
+  for (let i = events.length - 1; i >= 0; i--) {
+    const t = events[i].getTime();
+    if (t < xrange[0]) break;
+    // x in data coordinates (ms), y in paper coordinates.
+    path += `M${t},0V1`;
   }
-  return shapes;
+  if (path === "") return null;
+  return {
+    type: "path",
+    xref: "x",
+    yref: "paper",
+    path,
+    line: {
+      color: "rgb(55, 128, 191)",
+      width: 1,
+      dash: "longdashdot",
+    },
+  };
 };
 
-export { createVerticalLines, Plot };
+export { gcEventShape, Plot };

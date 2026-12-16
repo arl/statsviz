@@ -1,5 +1,4 @@
-import { Plot, createVerticalLines } from "./plot.js";
-import Plotly from "plotly.js-cartesian-dist";
+import { Plot, gcEventShape } from "./plot.js";
 
 function debounce(fn, delay) {
   let timer = null;
@@ -12,15 +11,13 @@ function debounce(fn, delay) {
 }
 
 export default class PlotManager {
-  #shapesCache;
-  #lastGcEnabled;
-  #staggerHandle = null;
+  // Plots waiting to be drawn, in order.
+  #queue = new Set();
+  #drainHandle = null;
 
   constructor(config) {
     this.container = document.getElementById("plots");
     this.plots = config.series.map((pd) => new Plot(pd));
-    this.#shapesCache = new Map();
-    this.#lastGcEnabled = null;
     this.#attach();
 
     window.addEventListener(
@@ -47,68 +44,41 @@ export default class PlotManager {
   }
 
   update(data, gcEnabled, timeRange, force = false) {
-    // Create GC vertical lines - only if needed.
-    const shapes = new Map();
-    if (gcEnabled) {
-      // Only recreate shapes if GC state changed or events changed
-      const gcStateChanged = this.#lastGcEnabled !== gcEnabled;
-
-      for (const [name, serie] of data.events) {
-        // Check if we need to regenerate shapes for this event
-        const cached = this.#shapesCache.get(name);
-        const eventsChanged =
-          !cached ||
-          cached.length !== serie.length ||
-          (serie.length > 0 &&
-            cached[cached.length - 1]?.x0?.getTime() !==
-              serie[serie.length - 1]?.getTime());
-
-        if (gcStateChanged || eventsChanged || !this.#shapesCache.has(name)) {
-          const newShapes = createVerticalLines(serie);
-          this.#shapesCache.set(name, newShapes);
-          shapes.set(name, newShapes);
-        } else {
-          shapes.set(name, this.#shapesCache.get(name));
-        }
-      }
-    } else {
-      // GC disabled, clear all shapes
-      if (this.#lastGcEnabled !== false) {
-        this.#shapesCache.clear();
-      }
-    }
-
-    this.#lastGcEnabled = gcEnabled;
-
     // X-axis range.
     const now = data.times[data.times.length - 1];
     const xrange = [now - timeRange * 1000, now];
 
-    // Cancel any pending update to avoid overlapping updates
-    if (this.#staggerHandle !== null) {
-      cancelAnimationFrame(this.#staggerHandle);
-      this.#staggerHandle = null;
+    // GC events shape, shared by all plots showing them.
+    const gc = gcEnabled
+      ? gcEventShape(data.events.get("lastgc") ?? [], xrange)
+      : null;
+
+    // Record the new data in all visible plots, which is cheap, and queue
+    // those that need to be drawn.
+    for (const p of this.plots) {
+      if (p.isVisible() && p.update(xrange, data, gc, force)) {
+        // A plot already queued keeps its place, so that all plots are
+        // drawn in turn even when data comes faster than they can be drawn.
+        this.#queue.add(p);
+      }
     }
+    if (this.#drainHandle === null) {
+      this.#drain();
+    }
+  }
 
-    const visiblePlots = this.plots.filter((p) => p.isVisible());
-    let index = 0;
-
-    const processBatch = () => {
-      const start = performance.now();
-      // Process plots for up to 12ms per frame to leave time for UI
-      while (index < visiblePlots.length && performance.now() - start < 12) {
-        visiblePlots[index].update(xrange, data, shapes, force);
-        index++;
-      }
-
-      if (index < visiblePlots.length) {
-        this.#staggerHandle = requestAnimationFrame(processBatch);
-      } else {
-        this.#staggerHandle = null;
-      }
-    };
-
-    processBatch();
+  // Draws queued plots for up to 12ms per frame, to leave time for the UI.
+  #drain() {
+    this.#drainHandle = null;
+    const start = performance.now();
+    for (const p of this.#queue) {
+      if (performance.now() - start >= 12) break;
+      this.#queue.delete(p);
+      if (p.isVisible()) p.render();
+    }
+    if (this.#queue.size > 0) {
+      this.#drainHandle = requestAnimationFrame(() => this.#drain());
+    }
   }
 
   #resizeAll() {
