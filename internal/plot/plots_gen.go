@@ -126,7 +126,7 @@ var _ = register(description{
 		Subplots: []Subplot{
 			{Name: "user", Unitfmt: "%{y:.4s}s"},
 			{Name: "scavenge", Unitfmt: "%{y:.4s}s"},
-			{Name: "idle", Unitfmt: "%{y:.4s}s"},
+			{Name: "idle", Unitfmt: "%{y:.4s}s", Color: "neutral"},
 			{Name: "gc total", Unitfmt: "%{y:.4s}s"},
 		},
 		InfoText: `<i>user</i> is the rate of change, per second, averaged over the last GC cycle, of <b>/cpu/classes/user:cpu-seconds</b>. Estimated total CPU time spent running user Go code. This may also include some small amount of time spent in the Go runtime. This metric is an overestimate, and not directly comparable to system CPU time measurements. Compare only with other /cpu/classes metrics.
@@ -207,7 +207,7 @@ var _ = register(description{
 			},
 		},
 		Subplots: []Subplot{
-			{Name: "memory limit", Unitfmt: "%{y:.4s}B"},
+			{Name: "memory limit", Unitfmt: "%{y:.4s}B", Color: "neutral"},
 			{Name: "in-use memory", Unitfmt: "%{y:.4s}B"},
 			{Name: "heap live", Unitfmt: "%{y:.4s}B"},
 			{Name: "heap goal", Unitfmt: "%{y:.4s}B"},

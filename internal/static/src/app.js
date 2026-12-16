@@ -52,14 +52,16 @@ export const connect = () => {
       state.plotMgr = new PlotManager(cfg);
       state.statsMgr = new StatsManager(600, cfg);
 
-      initNav(() => {
-        drawPlots(false);
+      // UI interactions redraw every plot at once.
+      initNav((force) => {
+        drawPlots(force);
       });
     },
     // onData
     (msg) => {
       state.statsMgr.pushData(msg);
-      drawPlots(true);
+      // New data: plots redraw at their own pace (see updateFreq).
+      drawPlots(false);
     }
   );
 };

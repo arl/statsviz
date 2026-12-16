@@ -65,7 +65,7 @@ generic passthrough target:
 
 ```sh
 make run CMD="npm outdated"
-make run CMD="npm ls plotly.js-cartesian-dist"
+make run CMD="npm ls uplot"
 make run CMD="npx --yes npm-check-updates"
 ```
 
