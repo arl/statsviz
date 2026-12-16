@@ -109,6 +109,7 @@ class Plot {
   #colors = [];
   #formatters = [];
   #hidden = new Set();
+  #beforeClick = null; // hidden series before a legend click
   #barMode;
   #barLayouts = [];
   #bars;
@@ -249,10 +250,10 @@ class Plot {
       item.type = "button";
       item.className = "legend-item";
       item.setAttribute("aria-pressed", "true");
-      item.title = "Show/hide";
+      item.title = "Click to show/hide, double-click to show only this";
       item.innerHTML = `<span class="legend-swatch swatch-${this.#kinds[k]}"></span><span class="legend-name"></span><span class="legend-value"></span>`;
       item.querySelector(".legend-name").textContent = s.name;
-      item.addEventListener("click", () => this.#toggleSeries(k));
+      item.addEventListener("click", (e) => this.#legendClick(k, e.detail));
       this.#legend.appendChild(item);
       return {
         item,
@@ -270,14 +271,41 @@ class Plot {
     );
   }
 
-  #toggleSeries(k) {
-    const show = this.#hidden.has(k);
-    if (show) this.#hidden.delete(k);
-    else this.#hidden.add(k);
-    const it = this.#legendItems[k];
-    it.item.classList.toggle("off", !show);
-    it.item.setAttribute("aria-pressed", String(show));
-    this.#u?.setSeries(k + 1, { show });
+  // A click shows or hides a series. A double-click undoes the first click's
+  // toggle, then shows only that series, or every series if it already was
+  // the only one shown.
+  #legendClick(k, clicks) {
+    if (clicks === 2 && this.#beforeClick) {
+      const before = this.#beforeClick;
+      this.#beforeClick = null;
+      const n = this.#legendItems.length;
+      const alone = !before.has(k) && before.size === n - 1;
+      const hidden = new Set();
+      if (!alone) for (let i = 0; i < n; i++) if (i !== k) hidden.add(i);
+      this.#setHidden(hidden);
+      return;
+    }
+    this.#beforeClick = clicks === 1 ? new Set(this.#hidden) : null;
+    const hidden = new Set(this.#hidden);
+    if (hidden.has(k)) hidden.delete(k);
+    else hidden.add(k);
+    this.#setHidden(hidden);
+  }
+
+  #setHidden(hidden) {
+    this.#hidden = hidden;
+    this.#legendItems.forEach((it, k) => {
+      const show = !hidden.has(k);
+      it.item.classList.toggle("off", !show);
+      it.item.setAttribute("aria-pressed", String(show));
+    });
+    const u = this.#u;
+    u?.batch(() =>
+      this.#legendItems.forEach((_, k) => {
+        const show = !hidden.has(k);
+        if (u.series[k + 1].show !== show) u.setSeries(k + 1, { show });
+      }),
+    );
     // Stacks change: recompute them.
     if (this.#latest) this.render();
   }
@@ -444,13 +472,18 @@ class Plot {
     ];
   }
 
+  // Times of the events (such as GCs) this plot shows, if any.
+  #events() {
+    return this.#latest?.events?.get(this.#cfg.events);
+  }
+
   // Draws below the series.
   #drawUnder(u) {
-    const gc = this.#latest?.gc;
-    if (!gc || this.#cfg.events === "") return;
+    const times = this.#events();
+    if (!times) return;
     const width = u.bbox.width / uPlot.pxRatio;
-    const lines = gc.length > 0 && width / gc.length >= minGCSpacing;
-    if (lines) drawGCEvents(u, gc, this.#tokens, { lines: true });
+    const lines = times.length > 0 && width / times.length >= minGCSpacing;
+    if (lines) drawGCEvents(u, times, this.#tokens, { lines: true });
   }
 
   // Draws over the series.
@@ -462,10 +495,8 @@ class Plot {
       ));
       this.#heatmap.draw(u, this.#frame.counts, lut, this.#tokens);
     }
-    const gc = this.#latest?.gc;
-    if (gc && this.#cfg.events !== "") {
-      drawGCEvents(u, gc, this.#tokens, { marks: true });
-    }
+    const times = this.#events();
+    if (times) drawGCEvents(u, times, this.#tokens, { marks: true });
     if (!this.#isHeatmap) {
       // A dot at the end of each line marks the latest value.
       const lines = [];
@@ -519,11 +550,12 @@ class Plot {
     tip.style.transform = `translate(${x}px, ${y}px)`;
   }
 
-  // Records new data, without drawing it. gc holds the times of GC events,
-  // shared by all plots. Returns whether the plot should be drawn now (with
-  // render), which depends on its update frequency and whether it's on screen.
-  update(xrange, data, gc, force) {
-    this.#latest = { xrange, data, gc };
+  // Records new data, without drawing it. events holds the times of events
+  // (such as GCs) by event name, shared by all plots. Returns whether the plot
+  // should be drawn now (with render), which depends on its update frequency
+  // and whether it's on screen.
+  update(xrange, data, events, force) {
+    this.#latest = { xrange, data, events };
     this.#dirty = true;
     this.#updateCount++;
 
@@ -751,8 +783,8 @@ class Plot {
   }
 }
 
-// Returns the times (ms) of the GC events within xrange.
-const gcEventTimes = (events, xrange) => {
+// Returns the times (ms) of the events within xrange.
+const eventTimes = (events, xrange) => {
   const times = [];
   for (let i = events.length - 1; i >= 0; i--) {
     const t = events[i].getTime();
@@ -762,4 +794,4 @@ const gcEventTimes = (events, xrange) => {
   return times;
 };
 
-export { gcEventTimes, Plot };
+export { eventTimes, Plot };

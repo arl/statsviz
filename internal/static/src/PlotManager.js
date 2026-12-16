@@ -1,4 +1,4 @@
-import { Plot, gcEventTimes } from "./plot.js";
+import { Plot, eventTimes } from "./plot.js";
 
 function debounce(fn, delay) {
   let timer = null;
@@ -24,7 +24,7 @@ export default class PlotManager {
       "resize",
       debounce(() => {
         this.#resizeAll();
-      }, 100)
+      }, 100),
     );
   }
 
@@ -46,15 +46,18 @@ export default class PlotManager {
     const now = data.times[data.times.length - 1];
     const xrange = [now - timeRange * 1000, now];
 
-    // GC events, shared by all plots showing them.
-    const gc = gcEnabled
-      ? gcEventTimes(data.events.get("lastgc") ?? [], xrange)
-      : null;
+    // Times of events (GCs), by event name, shared by all plots showing them.
+    const events = new Map();
+    if (gcEnabled) {
+      for (const [name, times] of data.events) {
+        events.set(name, eventTimes(times, xrange));
+      }
+    }
 
     // Record the new data in all visible plots, which is cheap, and queue
     // those that need to be drawn.
     for (const p of this.plots) {
-      if (p.isVisible() && p.update(xrange, data, gc, force)) {
+      if (p.isVisible() && p.update(xrange, data, events, force)) {
         // A plot already queued keeps its place, so that all plots are
         // drawn in turn even when data comes faster than they can be drawn.
         this.#queue.add(p);
