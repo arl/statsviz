@@ -35,7 +35,7 @@ type Plot struct {
 	Custom string
 }
 
-type Series struct{ Name, Transform, Expr string }
+type Series struct{ Name, Transform, Expr, Color string }
 
 var (
 	metricRe = regexp.MustCompile(`/[a-z0-9/-]+:[a-z-]+`)
@@ -253,7 +253,7 @@ var _ = register(description{
 		},
 		Subplots: []Subplot{
 {{- range .Plot.Series}}
-			{Name: {{printf "%q" .Name}}, Unitfmt: {{printf "%q" $.Unitfmt}}},
+			{Name: {{printf "%q" .Name}}, Unitfmt: {{printf "%q" $.Unitfmt}}{{with .Color}}, Color: {{printf "%q" .}}{{end}}},
 {{- end}}
 		},
 		InfoText: {{.InfoText}},

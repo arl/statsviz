@@ -36,6 +36,10 @@ export const themes = {
       "#6a4ce2",
       "#ec4647",
     ],
+    // Named colors that the server can ask for in a subplot 'color'.
+    named: {
+      neutral: "#c9ced4",
+    },
     // Where to cut the (light to dark) heatmap color scales: low counts get
     // the light end, high counts the dark end.
     heatmapRamp: [0.1, 0.88],
@@ -60,6 +64,9 @@ export const themes = {
       "#9887ef",
       "#eb6263",
     ],
+    named: {
+      neutral: "#41464d",
+    },
     // Reversed: on a dark surface, low counts recede and high counts glow.
     heatmapRamp: [0.78, 0.04],
   },
@@ -67,7 +74,8 @@ export const themes = {
 
 // Returns the color of the i-th series, or the one the server asked for.
 export const seriesColor = (tokens, i, requested) => {
-  return requested || tokens.series[i % tokens.series.length];
+  if (requested) return tokens.named[requested] ?? requested;
+  return tokens.series[i % tokens.series.length];
 };
 
 // Turns 'rgb(r,g,b)' or '#rrggbb' into [r, g, b].

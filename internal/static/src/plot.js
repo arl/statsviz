@@ -267,8 +267,14 @@ class Plot {
     const stacked =
       cfg.layout.barmode === "stack" || cfg.layout.barmode === "relative";
 
+    // Series asking for a named color don't use a categorical slot.
+    let slot = 0;
     return cfg.subplots.map((subplot, i) => {
-      const color = seriesColor(tokens, i, subplot.color);
+      const color = seriesColor(
+        tokens,
+        subplot.color ? -1 : slot++,
+        subplot.color,
+      );
       const type = subplot.type || cfg.type;
       const trace = {
         type,
@@ -294,6 +300,14 @@ class Plot {
       } else if (type === "bar") {
         // A hairline in the surface color separates stacked segments.
         trace.marker = { color, line: { color: tokens.surface, width: 1 } };
+      } else if (subplot.color === "neutral") {
+        // A line giving context, such as a limit: draw it as a reference line.
+        trace.mode = "lines";
+        trace.line = {
+          color: tokens.inkSecondary,
+          width: 1.5,
+          dash: "6px,4px",
+        };
       } else {
         trace.mode = "lines";
         trace.line = { color, width: 2 };
@@ -310,6 +324,7 @@ class Plot {
     const color = [];
     for (const trace of series) {
       if (trace.type !== "scatter" || trace.fill || trace.stackgroup) continue;
+      if (trace.line.dash) continue;
       const n = trace.y.length;
       if (n === 0 || !Number.isFinite(trace.y[n - 1])) continue;
       x.push(trace.x[n - 1]);

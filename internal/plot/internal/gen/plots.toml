@@ -8,6 +8,10 @@
 # - series.expr: a metric, or an expression of metrics.
 # - series.transform: optional, the name of a transform function in
 #   internal/plot/helpers.go: delta, rate, cpuRate, gcRate or noLimit.
+# - series.color: optional, a color name known by the UI (see 'named' in
+#   internal/static/src/plotConfig.js), or any CSS color. By default, series
+#   take the UI categorical colors, in order. "neutral" is for series that
+#   give context rather than data, such as idle time or a limit.
 # - heatmaps have a single series, its name is what's counted in buckets.
 # - custom: name of a hand-written description to register instead.
 #
@@ -44,7 +48,7 @@ type = "bar"
 series = [
   { name = "user", transform = "cpuRate", expr = "/cpu/classes/user:cpu-seconds" },
   { name = "scavenge", transform = "cpuRate", expr = "/cpu/classes/scavenge/total:cpu-seconds" },
-  { name = "idle", transform = "cpuRate", expr = "/cpu/classes/idle:cpu-seconds" },
+  { name = "idle", transform = "cpuRate", expr = "/cpu/classes/idle:cpu-seconds", color = "neutral" },
   { name = "gc total", transform = "cpuRate", expr = "/cpu/classes/gc/total:cpu-seconds" },
 ]
 
@@ -64,7 +68,7 @@ title = "GC Memory Summary"
 tags = ["gc"]
 type = "scatter"
 series = [
-  { name = "memory limit", transform = "noLimit", expr = "/gc/gomemlimit:bytes" },
+  { name = "memory limit", transform = "noLimit", expr = "/gc/gomemlimit:bytes", color = "neutral" },
   { name = "in-use memory", expr = "/memory/classes/total:bytes - /memory/classes/heap/released:bytes" },
   { name = "heap live", expr = "/gc/heap/live:bytes" },
   { name = "heap goal", expr = "/gc/heap/goal:bytes" },
