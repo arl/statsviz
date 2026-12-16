@@ -1,6 +1,4 @@
-import { Plot, gcEventShapes } from "./plot.js";
-import { themes } from "./plotConfig.js";
-import * as theme from "./theme.js";
+import { Plot, gcEventTimes } from "./plot.js";
 
 function debounce(fn, delay) {
   let timer = null;
@@ -28,8 +26,6 @@ export default class PlotManager {
         this.#resizeAll();
       }, 100)
     );
-
-    requestAnimationFrame(() => this.#resizeAll());
   }
 
   #attach() {
@@ -39,7 +35,7 @@ export default class PlotManager {
       div.id = p.name();
       div.className = "plot-card";
       // It's important to append the <div> to its container before creating the
-      // plot so Plotly knows the <div> dimensions.
+      // plot so it knows its dimensions.
       this.container.appendChild(div);
       p.createElement(div);
     });
@@ -50,10 +46,9 @@ export default class PlotManager {
     const now = data.times[data.times.length - 1];
     const xrange = [now - timeRange * 1000, now];
 
-    // GC events shapes, shared by all plots showing them.
-    const tokens = themes[theme.getThemeMode()];
+    // GC events, shared by all plots showing them.
     const gc = gcEnabled
-      ? gcEventShapes(data.events.get("lastgc") ?? [], xrange, tokens)
+      ? gcEventTimes(data.events.get("lastgc") ?? [], xrange)
       : null;
 
     // Record the new data in all visible plots, which is cheap, and queue
@@ -84,16 +79,9 @@ export default class PlotManager {
     }
   }
 
+  // Plots resize along with their card, except for the height of a maximized
+  // plot, which follows the window's.
   #resizeAll() {
-    this.plots.forEach((p) => {
-      const gd = document.getElementById(p.name());
-      // We're being super defensive here to ensure that the div is
-      // actually there (or Plotly.resize would fail).
-      if (!gd || !p.isVisible()) return;
-      const { offsetWidth: w, offsetHeight: h } = gd;
-      if (w === 0 || h === 0) return;
-
-      p.resize();
-    });
+    this.plots.forEach((p) => p.resize());
   }
 }

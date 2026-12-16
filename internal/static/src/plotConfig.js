@@ -1,15 +1,15 @@
-import * as ui from "./ui.js";
-import Plotly from "plotly.js-cartesian-dist";
-import { formatFunction } from "./utils.js";
-
-export const defaultPlotHeight = 480;
+import { format } from "d3-format";
 
 // Same stack as Bootstrap, so that plots and navbar share one typeface.
-const fontFamily =
+export const fontFamily =
   'system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif';
 
+// A canvas font, sized in CSS pixels times the device pixel ratio.
+export const canvasFont = (size, weight = 400, ratio = 1) =>
+  `${weight} ${Math.round(size * ratio)}px ${fontFamily}`;
+
 // Design tokens, one set per theme. Everything the plots draw takes its color
-// from here, so a theme switch only has to rebuild layouts and traces.
+// from here, so a theme switch only has to rebuild the plots.
 //
 // The 8 categorical colors are assigned to series in order (never by rank),
 // and the order matters: it keeps neighbor series distinguishable for
@@ -90,7 +90,12 @@ const parseColor = (c) => {
     .map(Number);
 };
 
-// Returns the color at t ∈ [0, 1] of a Plotly colorscale.
+export const withAlpha = (color, alpha) => {
+  const [r, g, b] = parseColor(color);
+  return `rgba(${r},${g},${b},${alpha})`;
+};
+
+// Returns the color at t ∈ [0, 1] of a colorscale, a list of [t, color].
 const colorAt = (scale, t) => {
   for (let i = 1; i < scale.length; i++) {
     const [v1, c1] = scale[i];
@@ -99,169 +104,62 @@ const colorAt = (scale, t) => {
       const f = v1 === v0 ? 0 : Math.min(1, Math.max(0, (t - v0) / (v1 - v0)));
       const a = parseColor(c0);
       const b = parseColor(c1);
-      const mix = a.map((x, k) => Math.round(x + (b[k] - x) * f));
-      return `rgb(${mix.join(",")})`;
+      return a.map((x, k) => Math.round(x + (b[k] - x) * f));
     }
   }
-  return scale[scale.length - 1][1];
+  return parseColor(scale[scale.length - 1][1]);
 };
 
-// Resamples the [from, to] part of a colorscale. With from > to, the scale is
-// reversed.
-export const themedColorscale = (scale, [from, to], steps = 9) => {
-  const out = [];
-  for (let i = 0; i < steps; i++) {
-    const f = i / (steps - 1);
-    out.push([f, colorAt(scale, from + (to - from) * f)]);
+// Samples the [from, to] part of a colorscale into n RGB colors, as a lookup
+// table of n*3 bytes. With from > to, the scale is reversed.
+export const colorRamp = (scale, [from, to], n = 256) => {
+  const lut = new Uint8ClampedArray(n * 3);
+  for (let i = 0; i < n; i++) {
+    const rgb = colorAt(scale, from + ((to - from) * i) / (n - 1));
+    lut.set(rgb, i * 3);
   }
-  return out;
+  return lut;
 };
 
-const axisCommon = (tokens) => ({
-  color: tokens.inkSecondary,
-  gridcolor: tokens.grid,
-  linecolor: tokens.axis,
-  zerolinecolor: tokens.axis,
-  tickfont: { size: 11, color: tokens.inkSecondary },
-  ticks: "",
-  fixedrange: true,
-});
+const pad2 = (n) => (n < 10 ? "0" : "") + n;
 
-export const newConfigObject = (cfg, isMaximized) => {
-  return {
-    responsive: isMaximized,
-    displaylogo: false,
-    displayModeBar: true,
-    modeBarButtonsToRemove: [
-      "2D",
-      "zoom2d",
-      "pan2d",
-      "select2d",
-      "lasso2d",
-      "zoomIn2d",
-      "zoomOut2d",
-      "autoScale2d",
-      "resetScale2d",
-      "toggleSpikelines",
-      "sendChartToCloud",
-    ],
-    modeBarButtonsToAdd: [
-      {
-        name: "info",
-        title: "Plot info",
-        icon: Plotly.Icons.question,
-        click: ui.onClickPlotInfo,
-      },
-      {
-        name: isMaximized ? "minimize" : "maximize",
-        icon: isMaximized ? Plotly.Icons.zoom_minus : Plotly.Icons.zoom_plus,
-        click: ui.onClickPlotMaximize(cfg),
-      },
-    ],
-    toImageButtonOptions: {
-      format: "png",
-      filename: cfg.name,
-      scale: 2,
-    },
-  };
+// Formats a timestamp (ms) as HH:MM:SS, in local time.
+export const formatTime = (ms) => {
+  const d = new Date(ms);
+  return `${pad2(d.getHours())}:${pad2(d.getMinutes())}:${pad2(d.getSeconds())}`;
 };
 
-const copyArrayOrNull = (o) => {
-  return (Array.isArray(o) && [...o]) || null;
+// Returns the formatter of y axis ticks: SI prefixes, then the suffix (unit).
+export const tickFormatter = (suffix = "") => {
+  const si = format("~s");
+  return (v) => (v === 0 ? "0" : si(v)) + suffix;
 };
 
-export const newLayoutObject = (cfg, isMaximized, tokens) => {
-  const isHeatmap = cfg.type === "heatmap";
-  const layout = {
-    title: {
-      text: cfg.title,
-      font: { family: fontFamily, size: 14, weight: 600, color: tokens.ink },
-      x: 0,
-      xref: "container",
-      xanchor: "left",
-      y: 1,
-      yref: "container",
-      yanchor: "top",
-      pad: { l: 16, t: 14 },
-    },
-    margin: {
-      t: 48,
-      r: 20,
-      l: 60,
-      b: isHeatmap ? 52 : 0,
-    },
-    paper_bgcolor: tokens.surface,
-    plot_bgcolor: tokens.surface,
-    font: { family: fontFamily, size: 12, color: tokens.inkSecondary },
-    hovermode: isHeatmap ? "closest" : "x unified",
-    hoverlabel: {
-      bgcolor: tokens.surface,
-      bordercolor: tokens.border,
-      font: { family: fontFamily, size: 12, color: tokens.ink },
-    },
-    modebar: {
-      bgcolor: "rgba(0,0,0,0)",
-      color: tokens.inkSecondary,
-      activecolor: tokens.ink,
-    },
-    barmode: cfg.layout.barmode,
-    bargap: 0.2,
-    barcornerradius: 2,
-    xaxis: {
-      ...axisCommon(tokens),
-      type: "date",
-      autorange: false,
-      tickformat: "%H:%M:%S",
-      hoverformat: "%H:%M:%S",
-      showgrid: false,
-      // A crosshair follows the mouse, the unified hover box lists the
-      // values of all series at that time.
-      showspikes: !isHeatmap,
-      spikemode: "across",
-      spikesnap: "cursor",
-      spikedash: "solid",
-      spikethickness: 1,
-      spikecolor: tokens.axis,
-    },
-    yaxis: {
-      ...axisCommon(tokens),
-      tickmode: cfg.layout.yaxis.tickmode,
-      ticktext: copyArrayOrNull(cfg.layout.yaxis.ticktext),
-      tickvals: copyArrayOrNull(cfg.layout.yaxis.tickvals),
-      title: {
-        text: cfg.layout.yaxis.title,
-        font: { size: 11, color: tokens.inkSecondary },
-        standoff: 8,
-      },
-      rangemode: cfg.layout.yaxis.integer ? "tozero" : "normal",
-      tickformat: "s",
-      ticksuffix: cfg.layout.yaxis.ticksuffix,
-      minexponent: 3,
-      showexponent: "all",
-      exponentformat: "SI",
-      showticksuffix: "yes",
-      separatethousands: false,
-      showgrid: !isHeatmap,
-      zeroline: !isHeatmap,
-    },
-    showlegend: true,
-    legend: {
-      orientation: "h",
-      traceorder: "normal",
-      xanchor: "center",
-      x: 0.5,
-      y: -0.06,
-      font: { size: 11, color: tokens.inkSecondary },
-    },
-  };
+// Formats a number without a format: integers as is, others with 4
+// significant digits.
+const plainNumber = (v) =>
+  Number.isInteger(v) ? String(v) : String(+v.toPrecision(4));
 
-  if (layout.yaxis.tickmode == "array") {
-    // Format yaxis ticks
-    const formatYUnit = formatFunction(cfg.hover.yunit);
-    for (let i = 0; i < layout.yaxis.ticktext.length; i++) {
-      layout.yaxis.ticktext[i] = formatYUnit(layout.yaxis.ticktext[i]);
-    }
+// Returns a function formatting values like the 'unitfmt' of a series: a
+// template where %{y} or %{y:<d3-format>} stand for the value, such as
+// '%{y:.4s}B'.
+export const valueFormatter = (unitfmt) => {
+  const template = (unitfmt || "%{y}").replace(/<[^>]*>/g, "");
+  const parts = [];
+  const re = /%\{y(?::([^}]*))?\}/g;
+  let last = 0;
+  let m;
+  while ((m = re.exec(template)) !== null) {
+    parts.push(template.slice(last, m.index));
+    parts.push(m[1] ? format(m[1]) : plainNumber);
+    last = re.lastIndex;
   }
+  parts.push(template.slice(last));
 
-  return layout;
+  return (v) => {
+    if (v == null || Number.isNaN(v)) return "–";
+    let s = "";
+    for (const p of parts) s += typeof p === "string" ? p : p(v);
+    return s;
+  };
 };

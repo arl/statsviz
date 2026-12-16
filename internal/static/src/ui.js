@@ -2,9 +2,7 @@ import { state, drawPlots } from "./app.js";
 import { updateVisibility } from "./nav.js";
 import { Popover } from "bootstrap";
 
-export const onClickPlotMaximize = (cfg) => (_gd, _ev) => {
-  const clicked = state.plotMgr.plots.find((p) => p.name() === cfg.name);
-
+export const toggleMaximize = (clicked) => {
   if (clicked.isMaximized()) {
     // Restore plots visibility based on current filters.
     updateVisibility();
@@ -20,18 +18,16 @@ export const onClickPlotMaximize = (cfg) => (_gd, _ev) => {
   drawPlots(true);
 };
 
-export const onClickPlotInfo = (gd, ev) => {
-  const button = ev.currentTarget;
-  button.setAttribute("tabindex", "0");
-  button.setAttribute("role", "button");
-
+export const showPlotInfo = (button, content) => {
   const popover = Popover.getOrCreateInstance(button, {
     html: true,
     trigger: "focus",
     placement: "bottom",
     container: "body",
     customClass: "plot-info-popover",
-    content: gd.infoText,
+    content,
   });
+  // Some browsers don't focus buttons on click, and the popover hides on blur.
+  button.focus();
   popover.show();
 };

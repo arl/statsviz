@@ -75,10 +75,18 @@ body {
 /* Page and card colors, in step with the plot themes (see plotConfig.js). */
 :root {
   --sv-page: #f3f4f6;
+  --sv-surface: #ffffff;
+  --sv-ink: #1f2328;
+  --sv-ink-secondary: #656d76;
+  --sv-axis: #d0d7de;
   --sv-card-border: #e1e4e8;
 }
 :root[data-bs-theme="dark"] {
   --sv-page: #0d0e10;
+  --sv-surface: #17191c;
+  --sv-ink: #e6e8eb;
+  --sv-ink-secondary: #9198a1;
+  --sv-axis: #3a3f45;
   --sv-card-border: #2a2e33;
 }
 
@@ -107,10 +115,13 @@ body {
 }
 
 .plot-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
   width: 100%;
-  height: 100%;
+  height: 480px;
   min-width: 0;
-  min-height: 0;
+  background-color: var(--sv-surface);
   border: 1px solid var(--sv-card-border);
   border-radius: 8px;
   overflow: hidden;
@@ -118,6 +129,176 @@ body {
 
 .plot-card.maximized {
   grid-column: 1 / -1;
+}
+
+.plot-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 10px 0 16px;
+}
+
+.plot-title {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 28px;
+  color: var(--sv-ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.plot-actions {
+  display: flex;
+  flex: none;
+  gap: 2px;
+}
+
+.plot-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  font-size: 16px;
+  color: var(--sv-ink-secondary);
+  background: none;
+  border: 0;
+  border-radius: 6px;
+  opacity: 0.7;
+  transition: opacity 0.15s, background-color 0.15s;
+}
+
+.plot-card:hover .plot-btn,
+.plot-btn:focus-visible {
+  opacity: 1;
+}
+
+.plot-btn:hover {
+  color: var(--sv-ink);
+  background-color: var(--sv-page);
+}
+
+/* The plot takes the room left by the header and the legend. */
+.plot-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.plot-body .u-cursor-x {
+  border-right: 1px solid var(--sv-axis);
+}
+
+.plot-legend {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0 4px;
+  padding: 2px 12px 8px;
+  font-size: 11px;
+  line-height: 16px;
+  color: var(--sv-ink-secondary);
+}
+
+.plot-legend:empty {
+  display: none;
+}
+
+.legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 6px;
+  font: inherit;
+  color: inherit;
+  background: none;
+  border: 0;
+  border-radius: 4px;
+}
+
+.legend-item:hover {
+  background-color: var(--sv-page);
+}
+
+.legend-item.off {
+  opacity: 0.4;
+}
+
+.legend-item.off .legend-name {
+  text-decoration: line-through;
+}
+
+.legend-value {
+  min-width: 3ch;
+  font-variant-numeric: tabular-nums;
+  color: var(--sv-ink);
+}
+
+/* Swatches: a line, a dashed reference line or a square (bars). */
+.legend-swatch {
+  flex: none;
+  width: 14px;
+  height: 2px;
+  border-radius: 1px;
+  background: var(--swatch);
+}
+
+.legend-swatch.swatch-ref {
+  background: repeating-linear-gradient(
+    to right,
+    var(--swatch) 0 4px,
+    transparent 4px 7px
+  );
+}
+
+.legend-swatch.swatch-bar {
+  width: 10px;
+  height: 10px;
+  margin: 0 2px;
+  border-radius: 2px;
+}
+
+.plot-tooltip {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 10;
+  padding: 6px 8px;
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--sv-ink);
+  white-space: nowrap;
+  pointer-events: none;
+  background-color: var(--sv-surface);
+  border: 1px solid var(--sv-card-border);
+  border-radius: 6px;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.12);
+}
+
+.tt-time {
+  margin-bottom: 2px;
+  font-weight: 600;
+}
+
+.tt-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.tt-name {
+  color: var(--sv-ink-secondary);
+}
+
+.tt-value {
+  margin-left: auto;
+  padding-left: 12px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
 }
 
 /* Category pills styling */
