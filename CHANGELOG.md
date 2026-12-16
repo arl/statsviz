@@ -6,6 +6,7 @@ Unreleased
     - restyled plots, in light and dark themes
     - plots honor their own update frequency
     - legend: click to show/hide a series, double-click to only show that one
+    - plot search also matches plot titles and names, user plots included
   * Add a 'user' plot category, shown when user plots are registered (#217)
   * Fix navbar crash when a user plot is registered (#217)
   * Reject nil custom time-series callbacks (#202)
