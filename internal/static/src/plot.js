@@ -266,6 +266,9 @@ class Plot {
     const asSteps = barWidth < minBarWidth;
     const stacked =
       cfg.layout.barmode === "stack" || cfg.layout.barmode === "relative";
+    const barSeries = cfg.subplots.filter(
+      (s) => (s.type || cfg.type) === "bar",
+    ).length;
 
     // Series asking for a named color don't use a categorical slot.
     let slot = 0;
@@ -293,9 +296,13 @@ class Plot {
         if (stacked) {
           trace.stackgroup = "bars";
           trace.fillcolor = withAlpha(color, 0.85);
-        } else {
+        } else if (barSeries === 1) {
           trace.fill = "tozeroy";
           trace.fillcolor = withAlpha(color, 0.3);
+        } else {
+          // Overlapping translucent areas would mix their colors: draw
+          // grouped bars as lines.
+          trace.line.width = 1.5;
         }
       } else if (type === "bar") {
         // A hairline in the surface color separates stacked segments.
