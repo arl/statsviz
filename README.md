@@ -155,7 +155,7 @@ Alt+Click on a category to show only that one.
   <img height="32" alt="menu-search" src="https://github.com/arl/statsviz/raw/readme-docs/screenshots/menu-search-light.png">
 </picture>
 
-Only show the plots reading a [runtime/metrics](https://pkg.go.dev/runtime/metrics#hdr-Supported_metrics) metric whose name contains the typed text, for example `heap` or `/sched/`.
+Only show the plots whose title or name contains the typed text, or that show a [runtime/metrics](https://pkg.go.dev/runtime/metrics#hdr-Supported_metrics) metric whose name contains it (for example `heap` or `/sched/`). Case is ignored.
 
 ##### Visible Time Range
 
