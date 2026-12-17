@@ -4,7 +4,8 @@ import (
 	"context"
 	"sync"
 
-	"github.com/gorilla/websocket"
+	"github.com/coder/websocket"
+	"github.com/coder/websocket/wsjson"
 
 	"github.com/arl/statsviz/internal/plot"
 )
@@ -33,14 +34,49 @@ type wsmsg struct {
 func (c *clients) add(conn *websocket.Conn) {
 	dbglog("adding client")
 
+	// Statsviz only writes to clients, so read from the connection to handle
+	// control frames (ping/pong/close) and detect disconnection or unexpected
+	// client messages. We manage this goroutine directly rather than using
+	// conn.CloseRead so closing on an unexpected message does not self-deadlock
+	// waiting on CloseRead's exit barrier.
+	connCtx, cancel := context.WithCancel(c.ctx)
+	readerDone := make(chan struct{})
+	go func() {
+		defer close(readerDone)
+		defer cancel()
+
+		_, _, err := conn.Reader(connCtx)
+		if err == nil {
+			conn.Close(websocket.StatusPolicyViolation, "unexpected data message")
+			return
+		}
+		conn.CloseNow()
+	}()
+
+	cleanup := func() {
+		cancel()
+		conn.CloseNow()
+		<-readerDone
+	}
+
 	// Send config first.
-	err := conn.WriteJSON(wsmsg{Event: "config", Data: c.cfg})
+	err := wsjson.Write(connCtx, conn, wsmsg{Event: "config", Data: c.cfg})
 	if err != nil {
 		dbglog("failed to send config: %v", err)
+		cleanup()
 		return
 	}
 
 	ch := make(chan []byte)
+
+	c.mu.Lock()
+	if connCtx.Err() != nil {
+		c.mu.Unlock()
+		cleanup()
+		return
+	}
+	c.m[conn] = ch
+	c.mu.Unlock()
 
 	go func() {
 		defer func() {
@@ -48,39 +84,22 @@ func (c *clients) add(conn *websocket.Conn) {
 			delete(c.m, conn)
 			c.mu.Unlock()
 
+			cleanup()
 			dbglog("removed client")
 		}()
 
 		for {
 			select {
-			case <-c.ctx.Done():
+			case <-connCtx.Done():
 				return
 			case msg := <-ch:
-				if err := sendbuf(conn, msg); err != nil {
+				if err := conn.Write(connCtx, websocket.MessageText, msg); err != nil {
 					dbglog("failed to send data: %v", err)
 					return
 				}
 			}
 		}
 	}()
-
-	c.mu.Lock()
-	defer c.mu.Unlock()
-
-	c.m[conn] = ch
-}
-
-func sendbuf(conn *websocket.Conn, buf []byte) error {
-	w, err := conn.NextWriter(websocket.TextMessage)
-	if err != nil {
-		return err
-	}
-	_, err1 := w.Write(buf)
-	err2 := w.Close()
-	if err1 != nil {
-		return err1
-	}
-	return err2
 }
 
 func (c *clients) broadcast(buf []byte) {

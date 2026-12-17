@@ -12,7 +12,8 @@ import (
 	"testing"
 	"testing/synctest"
 
-	"github.com/gorilla/websocket"
+	"github.com/coder/websocket"
+	"github.com/coder/websocket/wsjson"
 )
 
 func TestWsConcurrent(t *testing.T) {
@@ -41,25 +42,33 @@ func TestWsConcurrent(t *testing.T) {
 
 		errCh := make(chan error, numConns)
 
-		synctestWsDialer := websocket.Dialer{
-			NetDialContext: func(ctx context.Context, network string, addr string) (net.Conn, error) {
-				c := li.connect()
-				return c, nil
+		httpClient := &http.Client{
+			Transport: &http.Transport{
+				DialContext: func(ctx context.Context, network string, addr string) (net.Conn, error) {
+					c := li.connect()
+					return c, nil
+				},
 			},
 		}
+		defer httpClient.CloseIdleConnections()
+
+		ctx := t.Context()
 
 		for i := range numConns {
 			go func(connID int) {
-				ws, _, err := synctestWsDialer.Dial(u.String(), nil)
+				ws, _, err := websocket.Dial(ctx, u.String(), &websocket.DialOptions{
+					HTTPClient: httpClient,
+				})
 				if err != nil {
 					errCh <- err
 					return
 				}
-				defer ws.Close()
+				defer ws.CloseNow()
+				ws.SetReadLimit(-1)
 
 				// First message is the plots configuration
 				var cfg map[string]any
-				if err := ws.ReadJSON(&cfg); err != nil {
+				if err := wsjson.Read(ctx, ws, &cfg); err != nil {
 					errCh <- err
 					return
 				}
@@ -67,10 +76,15 @@ func TestWsConcurrent(t *testing.T) {
 				// Read multiple data messages to ensure state is being accessed
 				for range numMessages {
 					var msg map[string]any
-					if err := ws.ReadJSON(&msg); err != nil {
+					if err := wsjson.Read(ctx, ws, &msg); err != nil {
 						errCh <- err
 						return
 					}
+				}
+
+				if err := ws.Close(websocket.StatusNormalClosure, ""); err != nil {
+					errCh <- err
+					return
 				}
 
 				errCh <- nil

@@ -2,6 +2,8 @@ package statsviz
 
 import (
 	"bytes"
+	"context"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -10,7 +12,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/gorilla/websocket"
+	"github.com/coder/websocket"
+	"github.com/coder/websocket/wsjson"
 
 	"github.com/arl/statsviz/internal/static"
 )
@@ -90,16 +93,21 @@ func testWs(t *testing.T, f http.Handler, URL string) {
 	u1.Path = u2.Path
 
 	// Connect to the server
-	ws, _, err := websocket.DefaultDialer.Dial(u1.String(), nil)
+	ctx := t.Context()
+	ws, _, err := websocket.Dial(ctx, u1.String(), nil)
 	if err != nil {
 		t.Fatalf("%v", err)
 	}
-	defer ws.Close()
+	defer ws.CloseNow()
+	ws.SetReadLimit(-1)
 
 	// First message is the plots configuration.
 	var cfg map[string]any
-	if err := ws.ReadJSON(&cfg); err != nil {
+	if err := wsjson.Read(ctx, ws, &cfg); err != nil {
 		t.Fatalf("failed reading json from websocket: %v", err)
+	}
+	if cfg["event"] != "config" {
+		t.Errorf("first event = %v, want %q", cfg["event"], "config")
 	}
 
 	// Check the content of 2 consecutive payloads.
@@ -117,7 +125,7 @@ func testWs(t *testing.T, f http.Handler, URL string) {
 			} `json:"data"`
 		}
 
-		if err := ws.ReadJSON(&msg); err != nil {
+		if err := wsjson.Read(ctx, ws, &msg); err != nil {
 			t.Fatalf("failed reading json from websocket: %v", err)
 		}
 
@@ -130,6 +138,10 @@ func testWs(t *testing.T, f http.Handler, URL string) {
 			t.Errorf("len(sizeClasses) = %d, want > 1", len(msg.Data.Series.SizeClasses))
 		}
 	}
+
+	if err := ws.Close(websocket.StatusNormalClosure, ""); err != nil {
+		t.Fatalf("failed closing websocket: %v", err)
+	}
 }
 
 func TestWsCantUpgrade(t *testing.T) {
@@ -137,10 +149,224 @@ func TestWsCantUpgrade(t *testing.T) {
 
 	req := httptest.NewRequest("GET", url, nil)
 	w := httptest.NewRecorder()
-	newServer(t).Ws()(w, req)
+	srv := newServer(t)
+	defer srv.Close()
+	srv.Ws()(w, req)
 
-	if w.Result().StatusCode != http.StatusBadRequest {
-		t.Errorf("responded %v to %q with non-websocket-upgradable conn, want %v", w.Result().StatusCode, url, http.StatusBadRequest)
+	if w.Result().StatusCode != http.StatusUpgradeRequired {
+		t.Errorf("responded %v to %q with non-websocket-upgradable conn, want %v", w.Result().StatusCode, url, http.StatusUpgradeRequired)
+	}
+}
+
+func TestWsOriginRejected(t *testing.T) {
+	if wsAcceptOptions().InsecureSkipVerify {
+		t.Skip("STATSVIZ_DEBUG disables origin verification")
+	}
+
+	srv := newServer(t)
+	defer srv.Close()
+
+	s := httptest.NewServer(srv.Ws())
+	defer s.Close()
+
+	u, err := url.Parse(s.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	u.Scheme = "ws"
+
+	_, resp, err := websocket.Dial(t.Context(), u.String(), &websocket.DialOptions{
+		HTTPHeader: http.Header{"Origin": {"http://evil.example.com"}},
+	})
+	if err == nil {
+		t.Fatal("expected cross-origin dial to fail")
+	}
+	if resp == nil || resp.StatusCode != http.StatusForbidden {
+		t.Fatalf("cross-origin dial response = %v, want %v", resp, http.StatusForbidden)
+	}
+}
+
+func TestWsControlAndLifecycle(t *testing.T) {
+	t.Parallel()
+
+	t.Run("ping-and-client-close", func(t *testing.T) {
+		t.Parallel()
+
+		srv := newServer(t, SendFrequency(20*time.Millisecond))
+		defer srv.Close()
+
+		s := httptest.NewServer(srv.Ws())
+		defer s.Close()
+
+		u, err := url.Parse(s.URL)
+		if err != nil {
+			t.Fatal(err)
+		}
+		u.Scheme = "ws"
+
+		ctx := t.Context()
+		ws, _, err := websocket.Dial(ctx, u.String(), nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer ws.CloseNow()
+		ws.SetReadLimit(-1)
+
+		var cfg map[string]any
+		if err := wsjson.Read(ctx, ws, &cfg); err != nil {
+			t.Fatalf("failed reading config: %v", err)
+		}
+
+		// Ping requires a concurrent reader to consume frames (including the pong).
+		readDone := make(chan error, 1)
+		go func() {
+			for {
+				var msg map[string]any
+				if err := wsjson.Read(ctx, ws, &msg); err != nil {
+					readDone <- err
+					return
+				}
+			}
+		}()
+
+		if err := ws.Ping(ctx); err != nil {
+			t.Fatalf("ping failed: %v", err)
+		}
+
+		if err := ws.Close(websocket.StatusNormalClosure, "bye"); err != nil {
+			t.Fatalf("close failed: %v", err)
+		}
+		if err := <-readDone; websocket.CloseStatus(err) != websocket.StatusNormalClosure {
+			t.Fatalf("reader err = %v, want close status %v", err, websocket.StatusNormalClosure)
+		}
+
+		waitClientsCount(t, srv.clients, 0)
+	})
+
+	t.Run("unexpected-client-message", func(t *testing.T) {
+		t.Parallel()
+
+		srv := newServer(t, SendFrequency(time.Hour))
+		defer srv.Close()
+
+		s := httptest.NewServer(srv.Ws())
+		defer s.Close()
+
+		u, err := url.Parse(s.URL)
+		if err != nil {
+			t.Fatal(err)
+		}
+		u.Scheme = "ws"
+
+		ctx := t.Context()
+		ws, _, err := websocket.Dial(ctx, u.String(), nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer ws.CloseNow()
+		ws.SetReadLimit(-1)
+
+		var cfg map[string]any
+		if err := wsjson.Read(ctx, ws, &cfg); err != nil {
+			t.Fatalf("failed reading config: %v", err)
+		}
+
+		if err := ws.Write(ctx, websocket.MessageText, []byte("unexpected")); err != nil {
+			t.Fatalf("write failed: %v", err)
+		}
+
+		_, _, err = ws.Read(ctx)
+		if got := websocket.CloseStatus(err); got != websocket.StatusPolicyViolation {
+			t.Fatalf("close status = %v (err=%v), want %v", got, err, websocket.StatusPolicyViolation)
+		}
+
+		waitClientsCount(t, srv.clients, 0)
+	})
+
+	t.Run("server-close", func(t *testing.T) {
+		t.Parallel()
+
+		srv := newServer(t, SendFrequency(time.Hour))
+		defer srv.Close()
+
+		s := httptest.NewServer(srv.Ws())
+		defer s.Close()
+
+		u, err := url.Parse(s.URL)
+		if err != nil {
+			t.Fatal(err)
+		}
+		u.Scheme = "ws"
+
+		ctx := t.Context()
+		ws, _, err := websocket.Dial(ctx, u.String(), nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer ws.CloseNow()
+		ws.SetReadLimit(-1)
+
+		var cfg map[string]any
+		if err := wsjson.Read(ctx, ws, &cfg); err != nil {
+			t.Fatalf("failed reading config: %v", err)
+		}
+
+		srv.Close()
+
+		_, _, err = ws.Read(ctx)
+		if err == nil || errors.Is(err, context.Canceled) {
+			t.Fatalf("expected connection close error after server close, got %v", err)
+		}
+
+		waitClientsCount(t, srv.clients, 0)
+	})
+
+	t.Run("add-after-server-close", func(t *testing.T) {
+		t.Parallel()
+
+		srv := newServer(t, SendFrequency(time.Hour))
+		srv.Close()
+
+		s := httptest.NewServer(srv.Ws())
+		defer s.Close()
+
+		u, err := url.Parse(s.URL)
+		if err != nil {
+			t.Fatal(err)
+		}
+		u.Scheme = "ws"
+
+		ctx := t.Context()
+		ws, _, err := websocket.Dial(ctx, u.String(), nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer ws.CloseNow()
+
+		_, _, err = ws.Read(ctx)
+		if err == nil || errors.Is(err, context.Canceled) {
+			t.Fatalf("expected connection close error when server already closed, got %v", err)
+		}
+
+		waitClientsCount(t, srv.clients, 0)
+	})
+}
+
+func waitClientsCount(t *testing.T, c *clients, want int) {
+	t.Helper()
+
+	deadline := time.Now().Add(2 * time.Second)
+	for {
+		c.mu.RLock()
+		got := len(c.m)
+		c.mu.RUnlock()
+		if got == want {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("clients count = %d, want %d", got, want)
+		}
+		time.Sleep(10 * time.Millisecond)
 	}
 }
 
