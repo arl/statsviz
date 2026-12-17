@@ -9,7 +9,7 @@
     "build": "vite build"
   },
   "devDependencies": {
-    "vite": "^8.4.2"
+    "vite": "^8.4.3"
   },
   "dependencies": {
     "bootstrap": "^5.3.9",
