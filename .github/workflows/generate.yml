@@ -5,7 +5,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/setup-go@v6
+      - uses: actions/setup-go@v7
         with:
           # Plots info texts come from the runtime/metrics descriptions of the
           # Go version running the generator: it must be the latest Go version
