@@ -144,7 +144,8 @@ const plainNumber = (v) =>
 // template where %{y} or %{y:<d3-format>} stand for the value, such as
 // '%{y:.4s}B'.
 export const valueFormatter = (unitfmt) => {
-  const template = (unitfmt || "%{y}").replace(/<[^>]*>/g, "");
+  // Go sends "" for series without a format: a default parameter wouldn't apply.
+  const template = unitfmt || "%{y}";
   const parts = [];
   const re = /%\{y(?::([^}]*))?\}/g;
   let last = 0;

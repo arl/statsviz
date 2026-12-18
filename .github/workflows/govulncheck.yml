@@ -18,7 +18,7 @@ jobs:
       security-events: write # upload SARIF
     steps:
       - name: Run govulncheck
-        uses: golang/govulncheck-action@v1
+        uses: golang/govulncheck-action@032d45514ae346b1db93c04b0c90b841c370344f # v1.1.0
         with:
           go-version-input: stable
           check-latest: true
@@ -36,7 +36,7 @@ jobs:
 
       - name: Keep SARIF report
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: govulncheck-sarif
           path: govulncheck.sarif

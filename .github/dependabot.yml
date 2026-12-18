@@ -13,3 +13,13 @@ updates:
     directory: "/internal/static"
     schedule:
       interval: "daily"
+  # Keeps the actions used in .github/workflows up to date, including the
+  # ones pinned to a commit SHA (SHA and version comment are both updated).
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    groups:
+      github-actions:
+        patterns:
+          - "*"
