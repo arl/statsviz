@@ -249,6 +249,7 @@ func TestWsControlAndLifecycle(t *testing.T) {
 	t.Run("unexpected-client-message", testWsUnexpectedClientMessage)
 	t.Run("server-close", testWsServerClose)
 	t.Run("add-after-server-close", testWsAddAfterServerClose)
+	t.Run("config-write-error", testWsConfigWriteError)
 	t.Run("write-error", testWsWriteError)
 }
 
@@ -326,8 +327,8 @@ func testWsAddAfterServerClose(t *testing.T) {
 	waitClientsCount(t, srv.clients, 0, nil)
 }
 
-func testWsWriteError(t *testing.T) {
-	t.Parallel()
+func startWriteFailServer(t *testing.T, failFrame bool) (*Server, string, *atomic.Bool) {
+	t.Helper()
 
 	srv := newServer(t, SendFrequency(time.Hour))
 	t.Cleanup(func() { _ = srv.Close() })
@@ -338,11 +339,27 @@ func testWsWriteError(t *testing.T) {
 	}
 	var failWrite atomic.Bool
 	s := httptest.NewUnstartedServer(srv.Ws())
-	s.Listener = &writeFailListener{Listener: baseListener, failWrite: &failWrite}
+	s.Listener = &writeFailListener{Listener: baseListener, failWrite: &failWrite, failFrame: failFrame}
 	s.Start()
 	t.Cleanup(s.Close)
 
-	dialAndReadConfig(t, wsURL(t, s.URL, ""))
+	return srv, wsURL(t, s.URL, ""), &failWrite
+}
+
+func testWsConfigWriteError(t *testing.T) {
+	t.Parallel()
+
+	srv, rawURL, _ := startWriteFailServer(t, true)
+	ws := dialWs(t, rawURL, nil)
+	assertClosed(t, ws)
+	waitClientsCount(t, srv.clients, 0, nil)
+}
+
+func testWsWriteError(t *testing.T) {
+	t.Parallel()
+
+	srv, rawURL, failWrite := startWriteFailServer(t, false)
+	dialAndReadConfig(t, rawURL)
 	waitClientsCount(t, srv.clients, 1, nil)
 
 	failWrite.Store(true)
@@ -354,6 +371,7 @@ func testWsWriteError(t *testing.T) {
 type writeFailListener struct {
 	net.Listener
 	failWrite *atomic.Bool
+	failFrame bool
 }
 
 func (l *writeFailListener) Accept() (net.Conn, error) {
@@ -361,16 +379,17 @@ func (l *writeFailListener) Accept() (net.Conn, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &writeFailConn{Conn: c, failWrite: l.failWrite}, nil
+	return &writeFailConn{Conn: c, failWrite: l.failWrite, failFrame: l.failFrame}, nil
 }
 
 type writeFailConn struct {
 	net.Conn
 	failWrite *atomic.Bool
+	failFrame bool
 }
 
 func (c *writeFailConn) Write(p []byte) (int, error) {
-	if c.failWrite.Load() {
+	if c.failWrite.Load() || (c.failFrame && len(p) > 0 && p[0] == 0x81) {
 		return 0, errors.New("injected write error")
 	}
 	return c.Conn.Write(p)

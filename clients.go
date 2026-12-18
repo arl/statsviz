@@ -34,6 +34,11 @@ type wsmsg struct {
 func (c *clients) add(conn *websocket.Conn) {
 	dbglog("adding client")
 
+	if c.ctx.Err() != nil {
+		conn.CloseNow()
+		return
+	}
+
 	// Statsviz only writes to clients, so read from the connection to handle
 	// control frames (ping/pong/close) and detect disconnection or unexpected
 	// client messages. We manage this goroutine directly rather than using
