@@ -5,10 +5,12 @@ import (
 	"context"
 	"errors"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -186,6 +188,43 @@ func TestWsOriginRejected(t *testing.T) {
 	}
 }
 
+func TestWsDebug(t *testing.T) {
+	t.Setenv("STATSVIZ_DEBUG", "1")
+
+	opts, dbg := loadAcceptOptions()
+	if !dbg || !opts.InsecureSkipVerify {
+		t.Fatalf("loadAcceptOptions() = (%+v, %v), want InsecureSkipVerify=true, true", opts, dbg)
+	}
+
+	prev := debug.Swap(dbg)
+	defer debug.Store(prev)
+	dbglog("debug logging enabled")
+
+	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ws, err := websocket.Accept(w, r, opts)
+		if err != nil {
+			t.Errorf("Accept() error = %v", err)
+			return
+		}
+		ws.Close(websocket.StatusNormalClosure, "")
+	}))
+	defer s.Close()
+
+	u, err := url.Parse(s.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	u.Scheme = "ws"
+
+	ws, _, err := websocket.Dial(t.Context(), u.String(), &websocket.DialOptions{
+		HTTPHeader: http.Header{"Origin": {"http://cross-origin.example.com"}},
+	})
+	if err != nil {
+		t.Fatalf("cross-origin dial with debug options failed: %v", err)
+	}
+	ws.CloseNow()
+}
+
 func TestWsControlAndLifecycle(t *testing.T) {
 	t.Parallel()
 
@@ -350,6 +389,85 @@ func TestWsControlAndLifecycle(t *testing.T) {
 
 		waitClientsCount(t, srv.clients, 0)
 	})
+
+	t.Run("write-error", func(t *testing.T) {
+		t.Parallel()
+
+		srv := newServer(t, SendFrequency(time.Hour))
+		defer srv.Close()
+
+		baseListener, err := net.Listen("tcp", "127.0.0.1:0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		var failWrite atomic.Bool
+		s := httptest.NewUnstartedServer(srv.Ws())
+		s.Listener = &writeFailListener{Listener: baseListener, failWrite: &failWrite}
+		s.Start()
+		defer s.Close()
+
+		u, err := url.Parse(s.URL)
+		if err != nil {
+			t.Fatal(err)
+		}
+		u.Scheme = "ws"
+
+		ctx := t.Context()
+		ws, _, err := websocket.Dial(ctx, u.String(), nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer ws.CloseNow()
+		ws.SetReadLimit(-1)
+
+		var cfg map[string]any
+		if err := wsjson.Read(ctx, ws, &cfg); err != nil {
+			t.Fatalf("failed reading config: %v", err)
+		}
+		waitClientsCount(t, srv.clients, 1)
+
+		failWrite.Store(true)
+
+		deadline := time.Now().Add(2 * time.Second)
+		for {
+			srv.clients.broadcast([]byte(`{}`))
+			srv.clients.mu.RLock()
+			remaining := len(srv.clients.m)
+			srv.clients.mu.RUnlock()
+			if remaining == 0 {
+				break
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("clients count = %d, want 0 after write error", remaining)
+			}
+			time.Sleep(5 * time.Millisecond)
+		}
+	})
+}
+
+type writeFailListener struct {
+	net.Listener
+	failWrite *atomic.Bool
+}
+
+func (l *writeFailListener) Accept() (net.Conn, error) {
+	c, err := l.Listener.Accept()
+	if err != nil {
+		return nil, err
+	}
+	return &writeFailConn{Conn: c, failWrite: l.failWrite}, nil
+}
+
+type writeFailConn struct {
+	net.Conn
+	failWrite *atomic.Bool
+}
+
+func (c *writeFailConn) Write(p []byte) (int, error) {
+	if c.failWrite.Load() {
+		return 0, errors.New("injected write error")
+	}
+	return c.Conn.Write(p)
 }
 
 func waitClientsCount(t *testing.T, c *clients, want int) {

@@ -70,11 +70,6 @@ func (c *clients) add(conn *websocket.Conn) {
 	ch := make(chan []byte)
 
 	c.mu.Lock()
-	if connCtx.Err() != nil {
-		c.mu.Unlock()
-		cleanup()
-		return
-	}
 	c.m[conn] = ch
 	c.mu.Unlock()
 
