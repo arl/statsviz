@@ -44,7 +44,7 @@ func TestWsConcurrent(t *testing.T) {
 
 		httpClient := &http.Client{
 			Transport: &http.Transport{
-				DialContext: func(ctx context.Context, network string, addr string) (net.Conn, error) {
+				DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
 					c := li.connect()
 					return c, nil
 				},
