@@ -39,11 +39,8 @@ func (c *clients) add(conn *websocket.Conn) {
 		return
 	}
 
-	// Statsviz only writes to clients, so read from the connection to handle
-	// control frames (ping/pong/close) and detect disconnection or unexpected
-	// client messages. We manage this goroutine directly rather than using
-	// conn.CloseRead so closing on an unexpected message does not self-deadlock
-	// waiting on CloseRead's exit barrier.
+	// Avoid conn.CloseRead: on unexpected messages it calls Close, which waits up
+	// to 15s for the CloseRead goroutine to exit (coder/websocket v1.8.16).
 	connCtx, cancel := context.WithCancel(c.ctx)
 	readerDone := make(chan struct{})
 	go func() {
