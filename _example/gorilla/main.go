@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"log"
 	"net/http"
 
 	"github.com/gorilla/mux"
@@ -26,5 +27,5 @@ func main() {
 	mux.Handle("/", r)
 
 	fmt.Println("Point your browser to http://localhost:8086/debug/statsviz/")
-	http.ListenAndServe(":8086", mux)
+	log.Fatal(http.ListenAndServe(":8086", mux))
 }

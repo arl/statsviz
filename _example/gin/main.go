@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"log"
 
 	"github.com/gin-gonic/gin"
 
@@ -30,5 +31,5 @@ func main() {
 	})
 
 	fmt.Printf("Point your browser to http://localhost:8085/debug/statsviz/\n\n")
-	router.Run(":8085")
+	log.Fatal(router.Run(":8085"))
 }
