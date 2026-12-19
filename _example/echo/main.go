@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"log"
 	"net/http"
 
 	"github.com/labstack/echo/v5"
@@ -29,7 +30,5 @@ func main() {
 
 	// Start server
 	fmt.Println("Point your browser to http://localhost:8082/debug/statsviz/")
-	if err := e.Start(":8082"); err != nil {
-		e.Logger.Error("failed", "err", err)
-	}
+	log.Fatal(e.Start(":8082"))
 }

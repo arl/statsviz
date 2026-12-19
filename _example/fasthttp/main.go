@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"log"
 	"net"
 	"net/http"
 
@@ -19,7 +20,10 @@ func main() {
 	go example.Work()
 
 	// Create the main listener and mux
-	l, _ := net.Listen("tcp", ":8083")
+	l, err := net.Listen("tcp", ":8083")
+	if err != nil {
+		log.Fatal(err)
+	}
 	m := cmux.New(l)
 	ws := http.NewServeMux()
 
@@ -40,5 +44,7 @@ func main() {
 	go http.Serve(m.Match(cmux.HTTP1HeaderField("Upgrade", "websocket")), ws)
 	go fasthttp.Serve(m.Match(cmux.Any()), r.Handler)
 	fmt.Println("Point your browser to http://localhost:8083/debug/statsviz/")
-	m.Serve()
+	if err := m.Serve(); err != nil {
+		log.Fatal(err)
+	}
 }

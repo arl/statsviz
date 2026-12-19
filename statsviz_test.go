@@ -2,15 +2,23 @@ package statsviz
 
 import (
 	"bytes"
+	"context"
+	"errors"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
+	"os/exec"
 	"strings"
+	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
-	"github.com/gorilla/websocket"
+	"github.com/coder/websocket"
+	"github.com/coder/websocket/wsjson"
 
 	"github.com/arl/statsviz/internal/static"
 )
@@ -70,37 +78,129 @@ func TestRoot(t *testing.T) {
 	testIndex(t, newServer(t, Root("/test/")).Index(), "http://example.com/test/")
 }
 
+func wsURL(tb testing.TB, serverURL, path string) string {
+	tb.Helper()
+
+	u, err := url.Parse(serverURL)
+	if err != nil {
+		tb.Fatal(err)
+	}
+	u.Scheme = "ws"
+	if path != "" {
+		p, err := url.Parse(path)
+		if err != nil {
+			tb.Fatal(err)
+		}
+		u.Path = p.Path
+	}
+	return u.String()
+}
+
+func dialWs(tb testing.TB, rawURL string, opts *websocket.DialOptions) *websocket.Conn {
+	tb.Helper()
+
+	ws, _, err := websocket.Dial(tb.Context(), rawURL, opts)
+	if err != nil {
+		tb.Fatal(err)
+	}
+	tb.Cleanup(func() { _ = ws.CloseNow() })
+	ws.SetReadLimit(-1)
+	return ws
+}
+
+func dialAndReadConfig(tb testing.TB, rawURL string) *websocket.Conn {
+	tb.Helper()
+	return dialAndReadConfigWithOptions(tb, rawURL, nil)
+}
+
+func dialAndReadConfigWithOptions(tb testing.TB, rawURL string, opts *websocket.DialOptions) *websocket.Conn {
+	tb.Helper()
+
+	ws := dialWs(tb, rawURL, opts)
+	var cfg map[string]any
+	if err := wsjson.Read(tb.Context(), ws, &cfg); err != nil {
+		tb.Fatalf("failed reading json from websocket: %v", err)
+	}
+	if cfg["event"] != "config" {
+		tb.Errorf("first event = %v, want %q", cfg["event"], "config")
+	}
+	return ws
+}
+
+func startTestWsServer(tb testing.TB, opts ...Option) (*Server, string) {
+	tb.Helper()
+
+	srv := newServer(tb, opts...)
+	tb.Cleanup(func() { _ = srv.Close() })
+
+	s := httptest.NewServer(srv.Ws())
+	tb.Cleanup(s.Close)
+
+	return srv, wsURL(tb, s.URL, "")
+}
+
+func startSynctestWsServer(tb testing.TB, opts ...Option) (*Server, string, *http.Client) {
+	tb.Helper()
+	li := fakeNetListen()
+	return startSynctestWsServerWithListener(tb, li, li, opts...)
+}
+
+func startSynctestWsServerWithListener(
+	tb testing.TB,
+	li *fakeNetListener,
+	listener net.Listener,
+	opts ...Option,
+) (*Server, string, *http.Client) {
+	tb.Helper()
+
+	srv := newServer(tb, opts...)
+
+	s := &httptest.Server{
+		Listener: listener,
+		Config:   &http.Server{Handler: srv.Ws()},
+	}
+	s.Start()
+
+	u, err := url.Parse(s.URL)
+	if err != nil {
+		tb.Fatal(err)
+	}
+	u.Scheme = "ws"
+
+	httpClient := &http.Client{
+		Transport: &http.Transport{
+			DialContext: func(context.Context, string, string) (net.Conn, error) {
+				return li.connect(), nil
+			},
+		},
+	}
+	tb.Cleanup(func() {
+		_ = srv.Close()
+		s.Close()
+		httpClient.CloseIdleConnections()
+		synctest.Wait()
+	})
+
+	return srv, u.String(), httpClient
+}
+
+func assertClosed(tb testing.TB, ws *websocket.Conn) {
+	tb.Helper()
+
+	_, _, err := ws.Read(tb.Context())
+	if err == nil || errors.Is(err, context.Canceled) {
+		tb.Fatalf("expected connection close error, got %v", err)
+	}
+}
+
 func testWs(t *testing.T, f http.Handler, URL string) {
 	t.Helper()
 
 	s := httptest.NewServer(f)
-	defer s.Close()
+	t.Cleanup(s.Close)
 
-	// Build a "ws://" url using the httptest server URL and the URL argument.
-	u1, err := url.Parse(s.URL)
-	if err != nil {
-		t.Fatal(err)
-	}
-	u2, err := url.Parse(URL)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	u1.Scheme = "ws"
-	u1.Path = u2.Path
-
-	// Connect to the server
-	ws, _, err := websocket.DefaultDialer.Dial(u1.String(), nil)
-	if err != nil {
-		t.Fatalf("%v", err)
-	}
-	defer ws.Close()
-
-	// First message is the plots configuration.
-	var cfg map[string]any
-	if err := ws.ReadJSON(&cfg); err != nil {
-		t.Fatalf("failed reading json from websocket: %v", err)
-	}
+	ws := dialAndReadConfig(t, wsURL(t, s.URL, URL))
+	ctx := t.Context()
 
 	// Check the content of 2 consecutive payloads.
 	for range 2 {
@@ -117,7 +217,7 @@ func testWs(t *testing.T, f http.Handler, URL string) {
 			} `json:"data"`
 		}
 
-		if err := ws.ReadJSON(&msg); err != nil {
+		if err := wsjson.Read(ctx, ws, &msg); err != nil {
 			t.Fatalf("failed reading json from websocket: %v", err)
 		}
 
@@ -130,6 +230,10 @@ func testWs(t *testing.T, f http.Handler, URL string) {
 			t.Errorf("len(sizeClasses) = %d, want > 1", len(msg.Data.Series.SizeClasses))
 		}
 	}
+
+	if err := ws.Close(websocket.StatusNormalClosure, ""); err != nil {
+		t.Fatalf("failed closing websocket: %v", err)
+	}
 }
 
 func TestWsCantUpgrade(t *testing.T) {
@@ -137,10 +241,250 @@ func TestWsCantUpgrade(t *testing.T) {
 
 	req := httptest.NewRequest("GET", url, nil)
 	w := httptest.NewRecorder()
-	newServer(t).Ws()(w, req)
+	srv := newServer(t)
+	defer srv.Close()
+	srv.Ws()(w, req)
 
-	if w.Result().StatusCode != http.StatusBadRequest {
-		t.Errorf("responded %v to %q with non-websocket-upgradable conn, want %v", w.Result().StatusCode, url, http.StatusBadRequest)
+	if w.Result().StatusCode != http.StatusUpgradeRequired {
+		t.Errorf("responded %v to %q with non-websocket-upgradable conn, want %v", w.Result().StatusCode, url, http.StatusUpgradeRequired)
+	}
+}
+
+func TestWsOriginRejected(t *testing.T) {
+	if wsAcceptOptions().InsecureSkipVerify {
+		t.Skip("STATSVIZ_DEBUG disables origin verification")
+	}
+
+	_, rawURL := startTestWsServer(t)
+
+	_, resp, err := websocket.Dial(t.Context(), rawURL, &websocket.DialOptions{
+		HTTPHeader: http.Header{"Origin": {"http://evil.example.com"}},
+	})
+	if err == nil {
+		t.Fatal("expected cross-origin dial to fail")
+	}
+	if resp == nil || resp.StatusCode != http.StatusForbidden {
+		t.Fatalf("cross-origin dial response = %v, want %v", resp, http.StatusForbidden)
+	}
+}
+
+func TestWsDebug(t *testing.T) {
+	const childEnv = "STATSVIZ_WS_DEBUG_TEST_CHILD"
+	if os.Getenv(childEnv) == "1" {
+		_, rawURL := startTestWsServer(t)
+		ws := dialWs(t, rawURL, &websocket.DialOptions{
+			HTTPHeader: http.Header{"Origin": {"http://cross-origin.example.com"}},
+		})
+		if !debug.Load() {
+			t.Fatal("debug logging was not enabled by STATSVIZ_DEBUG")
+		}
+		var cfg map[string]any
+		if err := wsjson.Read(t.Context(), ws, &cfg); err != nil {
+			t.Fatalf("failed reading config from websocket: %v", err)
+		}
+		if cfg["event"] != "config" {
+			t.Fatalf("first event = %v, want %q", cfg["event"], "config")
+		}
+		if err := ws.Close(websocket.StatusNormalClosure, ""); err != nil {
+			t.Fatalf("failed closing websocket: %v", err)
+		}
+		return
+	}
+
+	// wsAcceptOptions is initialized once, so test debug mode in a fresh process.
+	t.Setenv("STATSVIZ_DEBUG", "1")
+	t.Setenv(childEnv, "1")
+	cmd := exec.Command(os.Args[0], "-test.run=^TestWsDebug$")
+	if output, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("debug-mode subprocess failed: %v\n%s", err, output)
+	}
+}
+
+func TestWsControlAndLifecycle(t *testing.T) {
+	t.Parallel()
+
+	t.Run("ping-and-client-close", testWsPingAndClientClose)
+	t.Run("unexpected-client-message", testWsUnexpectedClientMessage)
+	t.Run("server-close", testWsServerClose)
+	t.Run("add-after-server-close", testWsAddAfterServerClose)
+	t.Run("config-write-error", testWsConfigWriteError)
+	t.Run("write-error", testWsWriteError)
+}
+
+func testWsPingAndClientClose(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		srv, rawURL, httpClient := startSynctestWsServer(t, SendFrequency(20*time.Millisecond))
+		ws := dialAndReadConfigWithOptions(t, rawURL, &websocket.DialOptions{HTTPClient: httpClient})
+		ctx := t.Context()
+
+		// Ping requires a concurrent reader to consume frames (including the pong).
+		readDone := make(chan error, 1)
+		go func() {
+			for {
+				var msg map[string]any
+				if err := wsjson.Read(ctx, ws, &msg); err != nil {
+					readDone <- err
+					return
+				}
+			}
+		}()
+
+		if err := ws.Ping(ctx); err != nil {
+			t.Fatalf("ping failed: %v", err)
+		}
+
+		if err := ws.Close(websocket.StatusNormalClosure, "bye"); err != nil {
+			t.Fatalf("close failed: %v", err)
+		}
+		if err := <-readDone; websocket.CloseStatus(err) != websocket.StatusNormalClosure && !errors.Is(err, net.ErrClosed) {
+			t.Fatalf("reader err = %v, want close status %v or net.ErrClosed", err, websocket.StatusNormalClosure)
+		}
+
+		checkClientsCount(t, srv.clients, 0)
+	})
+}
+
+func testWsUnexpectedClientMessage(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		srv, rawURL, httpClient := startSynctestWsServer(t, SendFrequency(time.Hour))
+		ws := dialAndReadConfigWithOptions(t, rawURL, &websocket.DialOptions{HTTPClient: httpClient})
+		ctx := t.Context()
+
+		if err := ws.Write(ctx, websocket.MessageText, []byte("unexpected")); err != nil {
+			t.Fatalf("write failed: %v", err)
+		}
+
+		_, _, err := ws.Read(ctx)
+		if got := websocket.CloseStatus(err); got != websocket.StatusPolicyViolation {
+			t.Fatalf("close status = %v (err=%v), want %v", got, err, websocket.StatusPolicyViolation)
+		}
+
+		checkClientsCount(t, srv.clients, 0)
+	})
+}
+
+func testWsServerClose(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		srv, rawURL, httpClient := startSynctestWsServer(t, SendFrequency(time.Hour))
+		ws := dialAndReadConfigWithOptions(t, rawURL, &websocket.DialOptions{HTTPClient: httpClient})
+
+		srv.Close()
+		assertClosed(t, ws)
+		checkClientsCount(t, srv.clients, 0)
+	})
+}
+
+func testWsAddAfterServerClose(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		srv, rawURL, httpClient := startSynctestWsServer(t, SendFrequency(time.Hour))
+		srv.Close()
+
+		ws := dialWs(t, rawURL, &websocket.DialOptions{HTTPClient: httpClient})
+		assertClosed(t, ws)
+		checkClientsCount(t, srv.clients, 0)
+	})
+}
+
+func startWriteFailServer(tb testing.TB, failFrame bool) (*Server, string, *http.Client, *atomic.Bool) {
+	tb.Helper()
+	li := fakeNetListen()
+	var failWrite atomic.Bool
+	listener := &writeFailListener{Listener: li, failWrite: &failWrite, failFrame: failFrame}
+	srv, rawURL, httpClient := startSynctestWsServerWithListener(
+		tb, li, listener, SendFrequency(time.Hour),
+	)
+	return srv, rawURL, httpClient, &failWrite
+}
+
+func testWsConfigWriteError(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		srv, rawURL, httpClient, _ := startWriteFailServer(t, true)
+		ws := dialWs(t, rawURL, &websocket.DialOptions{HTTPClient: httpClient})
+		assertClosed(t, ws)
+		checkClientsCount(t, srv.clients, 0)
+	})
+}
+
+func testWsWriteError(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		srv, rawURL, httpClient, failWrite := startWriteFailServer(t, false)
+		dialAndReadConfigWithOptions(t, rawURL, &websocket.DialOptions{HTTPClient: httpClient})
+		checkClientsCount(t, srv.clients, 1)
+
+		failWrite.Store(true)
+		srv.clients.broadcast([]byte(`{}`))
+		checkClientsCount(t, srv.clients, 0)
+	})
+}
+
+type writeFailListener struct {
+	net.Listener
+	failWrite *atomic.Bool
+	failFrame bool
+}
+
+func (l *writeFailListener) Accept() (net.Conn, error) {
+	c, err := l.Listener.Accept()
+	if err != nil {
+		return nil, err
+	}
+	return &writeFailConn{Conn: c, failWrite: l.failWrite, failFrame: l.failFrame}, nil
+}
+
+type writeFailConn struct {
+	net.Conn
+	failWrite *atomic.Bool
+	failFrame bool
+}
+
+func (c *writeFailConn) Write(p []byte) (int, error) {
+	// 0x81 is the FIN bit plus the text opcode, marking a complete text frame.
+	const finalTextFrameHeader = 0x81
+	if c.failWrite.Load() || (c.failFrame && len(p) > 0 && p[0] == finalTextFrameHeader) {
+		return 0, errors.New("injected write error")
+	}
+	return c.Conn.Write(p)
+}
+
+func checkClientsCount(t *testing.T, c *clients, want int) {
+	t.Helper()
+
+	synctest.Wait()
+	c.mu.RLock()
+	got := len(c.m)
+	c.mu.RUnlock()
+	if got != want {
+		t.Fatalf("clients count = %d, want %d", got, want)
+	}
+}
+
+func TestClientsBroadcastDropsMessageForSlowClient(t *testing.T) {
+	wasDebug := debug.Load()
+	debug.Store(true)
+	t.Cleanup(func() { debug.Store(wasDebug) })
+
+	ch := make(chan []byte)
+	c := newClients(context.Background(), nil)
+	c.m[new(websocket.Conn)] = ch
+
+	c.broadcast([]byte("message"))
+
+	select {
+	case <-ch:
+		t.Fatal("broadcast delivered a message to a client that was not reading")
+	default:
 	}
 }
 
@@ -151,6 +495,14 @@ func testRegister(t *testing.T, f http.Handler, baseURL string) {
 }
 
 func TestRegister(t *testing.T) {
+	t.Run("option error", func(t *testing.T) {
+		wantErr := errors.New("option failed")
+		err := Register(http.NewServeMux(), func(*Server) error { return wantErr })
+		if err != wantErr {
+			t.Fatalf("Register() error = %v, want %v", err, wantErr)
+		}
+	})
+
 	t.Run("defaultmux", func(t *testing.T) {
 		t.Parallel()
 

@@ -48,9 +48,10 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
-	"github.com/gorilla/websocket"
+	"github.com/coder/websocket"
 
 	"github.com/arl/statsviz/internal/plot"
 	"github.com/arl/statsviz/internal/static"
@@ -231,28 +232,20 @@ func parseBoolEnv(name string) bool {
 	return val
 }
 
-var debug = false
+var debug atomic.Bool
 
 func dbglog(format string, args ...any) {
-	if debug {
+	if debug.Load() {
 		fmt.Fprintf(os.Stderr, "statsviz: "+format+"\n", args...)
 	}
 }
 
-var wsUpgrader = sync.OnceValue(func() websocket.Upgrader {
-	var checkOrigin func(r *http.Request) bool
+var wsAcceptOptions = sync.OnceValue(func() *websocket.AcceptOptions {
+	dbg := parseBoolEnv("STATSVIZ_DEBUG")
+	debug.Store(dbg)
 
-	// Allow all origins for testing.
-	if debug = parseBoolEnv("STATSVIZ_DEBUG"); debug {
-		// passthrough
-		checkOrigin = func(r *http.Request) bool { return true }
-	}
-
-	return websocket.Upgrader{
-		ReadBufferSize:  1024,
-		WriteBufferSize: 2048,
-		CheckOrigin:     checkOrigin,
-	}
+	// Allow all origins in debug mode.
+	return &websocket.AcceptOptions{InsecureSkipVerify: dbg}
 })
 
 // Ws returns the WebSocket handler used by Statsviz to send application
@@ -260,8 +253,7 @@ var wsUpgrader = sync.OnceValue(func() websocket.Upgrader {
 // connection to the WebSocket protocol.
 func (s *Server) Ws() http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		upgrader := wsUpgrader()
-		ws, err := upgrader.Upgrade(w, r, nil)
+		ws, err := websocket.Accept(w, r, wsAcceptOptions())
 		if err != nil {
 			dbglog("failed to upgrade connection: %v", err)
 			return

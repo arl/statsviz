@@ -1,9 +1,9 @@
 module github.com/arl/statsviz
 
-go 1.25
+go 1.26
 
 require (
-	github.com/gorilla/websocket v1.5.3
+	github.com/coder/websocket v1.8.16
 	github.com/rogpeppe/go-internal v1.16.0
 )
 

@@ -4,7 +4,8 @@ import (
 	"context"
 	"sync"
 
-	"github.com/gorilla/websocket"
+	"github.com/coder/websocket"
+	"github.com/coder/websocket/wsjson"
 
 	"github.com/arl/statsviz/internal/plot"
 )
@@ -33,54 +34,83 @@ type wsmsg struct {
 func (c *clients) add(conn *websocket.Conn) {
 	dbglog("adding client")
 
+	if c.ctx.Err() != nil {
+		conn.CloseNow()
+		return
+	}
+
+	connCtx, cancel := context.WithCancel(c.ctx)
+	readerDone := make(chan struct{})
+	go func() {
+		defer close(readerDone)
+		defer cancel()
+		drainReads(connCtx, conn)
+	}()
+
 	// Send config first.
-	err := conn.WriteJSON(wsmsg{Event: "config", Data: c.cfg})
+	err := wsjson.Write(connCtx, conn, wsmsg{Event: "config", Data: c.cfg})
 	if err != nil {
 		dbglog("failed to send config: %v", err)
+		cleanupClient(conn, cancel, readerDone)
 		return
 	}
 
 	ch := make(chan []byte)
 
-	go func() {
-		defer func() {
-			c.mu.Lock()
-			delete(c.m, conn)
-			c.mu.Unlock()
-
-			dbglog("removed client")
-		}()
-
-		for {
-			select {
-			case <-c.ctx.Done():
-				return
-			case msg := <-ch:
-				if err := sendbuf(conn, msg); err != nil {
-					dbglog("failed to send data: %v", err)
-					return
-				}
-			}
-		}
-	}()
-
 	c.mu.Lock()
-	defer c.mu.Unlock()
-
 	c.m[conn] = ch
+	c.mu.Unlock()
+
+	go c.writeClient(connCtx, conn, ch, cancel, readerDone)
 }
 
-func sendbuf(conn *websocket.Conn, buf []byte) error {
-	w, err := conn.NextWriter(websocket.TextMessage)
-	if err != nil {
-		return err
+// drainReads reads from conn so that control frames (ping, pong, close) are
+// handled and disconnections are noticed. Clients aren't expected to send data
+// messages: receiving one closes the connection with StatusPolicyViolation.
+func drainReads(ctx context.Context, conn *websocket.Conn) {
+	// Avoid conn.CloseRead: on unexpected messages it calls Close, which waits up
+	// to 15s for the CloseRead goroutine to exit (coder/websocket v1.8.16).
+	_, _, err := conn.Reader(ctx)
+	if err == nil {
+		conn.Close(websocket.StatusPolicyViolation, "unexpected data message")
+		return
 	}
-	_, err1 := w.Write(buf)
-	err2 := w.Close()
-	if err1 != nil {
-		return err1
+	conn.CloseNow()
+}
+
+func cleanupClient(conn *websocket.Conn, cancel context.CancelFunc, readerDone <-chan struct{}) {
+	cancel()
+	conn.CloseNow()
+	<-readerDone
+}
+
+func (c *clients) writeClient(
+	connCtx context.Context,
+	conn *websocket.Conn,
+	ch <-chan []byte,
+	cancel context.CancelFunc,
+	readerDone <-chan struct{},
+) {
+	defer func() {
+		c.mu.Lock()
+		delete(c.m, conn)
+		c.mu.Unlock()
+
+		cleanupClient(conn, cancel, readerDone)
+		dbglog("removed client")
+	}()
+
+	for {
+		select {
+		case <-connCtx.Done():
+			return
+		case msg := <-ch:
+			if err := conn.Write(connCtx, websocket.MessageText, msg); err != nil {
+				dbglog("failed to send data: %v", err)
+				return
+			}
+		}
 	}
-	return err2
 }
 
 func (c *clients) broadcast(buf []byte) {

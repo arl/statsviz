@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"log"
 	"net/http"
 
 	"github.com/kataras/iris/v12"
@@ -18,7 +19,11 @@ func main() {
 
 	// Need to run iris in a separate goroutine so we can start the dedicated
 	// http server for Statsviz.
-	go app.Listen(":8089")
+	go func() {
+		if err := app.Listen(":8089"); err != nil {
+			log.Fatal(err)
+		}
+	}()
 
 	mux := http.NewServeMux()
 
@@ -29,5 +34,5 @@ func main() {
 
 	// NewHost puts the http server for statsviz under the control of iris but
 	// iris won't touch its handlers.
-	app.NewHost(&http.Server{Addr: ":8088", Handler: mux}).ListenAndServe()
+	log.Fatal(app.NewHost(&http.Server{Addr: ":8088", Handler: mux}).ListenAndServe())
 }
