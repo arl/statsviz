@@ -241,18 +241,12 @@ func dbglog(format string, args ...any) {
 }
 
 var wsAcceptOptions = sync.OnceValue(func() *websocket.AcceptOptions {
-	opts, dbg := loadAcceptOptions()
-	debug.Store(dbg)
-	return opts
-})
-
-func loadAcceptOptions() (*websocket.AcceptOptions, bool) {
-	// Allow all origins when STATSVIZ_DEBUG is enabled.
 	dbg := parseBoolEnv("STATSVIZ_DEBUG")
-	return &websocket.AcceptOptions{
-		InsecureSkipVerify: dbg,
-	}, dbg
-}
+	debug.Store(dbg)
+
+	// Allow all origins in debug mode.
+	return &websocket.AcceptOptions{InsecureSkipVerify: dbg}
+})
 
 // Ws returns the WebSocket handler used by Statsviz to send application
 // metrics. The underlying net.Conn is used to upgrade the HTTP server

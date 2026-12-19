@@ -9,6 +9,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
+	"os/exec"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -216,30 +218,35 @@ func TestWsOriginRejected(t *testing.T) {
 }
 
 func TestWsDebug(t *testing.T) {
-	t.Setenv("STATSVIZ_DEBUG", "1")
-
-	opts, dbg := loadAcceptOptions()
-	if !dbg || !opts.InsecureSkipVerify {
-		t.Fatalf("loadAcceptOptions() = (%+v, %v), want InsecureSkipVerify=true, true", opts, dbg)
+	const childEnv = "STATSVIZ_WS_DEBUG_TEST_CHILD"
+	if os.Getenv(childEnv) == "1" {
+		_, rawURL := startTestWsServer(t)
+		ws := dialWs(t, rawURL, &websocket.DialOptions{
+			HTTPHeader: http.Header{"Origin": {"http://cross-origin.example.com"}},
+		})
+		if !debug.Load() {
+			t.Fatal("debug logging was not enabled by STATSVIZ_DEBUG")
+		}
+		var cfg map[string]any
+		if err := wsjson.Read(t.Context(), ws, &cfg); err != nil {
+			t.Fatalf("failed reading config from websocket: %v", err)
+		}
+		if cfg["event"] != "config" {
+			t.Fatalf("first event = %v, want %q", cfg["event"], "config")
+		}
+		if err := ws.Close(websocket.StatusNormalClosure, ""); err != nil {
+			t.Fatalf("failed closing websocket: %v", err)
+		}
+		return
 	}
 
-	prev := debug.Swap(dbg)
-	defer debug.Store(prev)
-	dbglog("debug logging enabled")
-
-	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		ws, err := websocket.Accept(w, r, opts)
-		if err != nil {
-			t.Errorf("Accept() error = %v", err)
-			return
-		}
-		ws.Close(websocket.StatusNormalClosure, "")
-	}))
-	t.Cleanup(s.Close)
-
-	dialWs(t, wsURL(t, s.URL, ""), &websocket.DialOptions{
-		HTTPHeader: http.Header{"Origin": {"http://cross-origin.example.com"}},
-	})
+	// wsAcceptOptions is initialized once, so test debug mode in a fresh process.
+	t.Setenv("STATSVIZ_DEBUG", "1")
+	t.Setenv(childEnv, "1")
+	cmd := exec.Command(os.Args[0], "-test.run=^TestWsDebug$")
+	if output, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("debug-mode subprocess failed: %v\n%s", err, output)
+	}
 }
 
 func TestWsControlAndLifecycle(t *testing.T) {
