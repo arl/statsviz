@@ -187,10 +187,9 @@ func startSynctestWsServerWithListener(
 func assertClosed(tb testing.TB, ws *websocket.Conn) {
 	tb.Helper()
 
-	// A read can block on fakeNetConn after an abrupt peer close; a write fails immediately.
-	synctest.Wait()
-	if err := ws.Write(tb.Context(), websocket.MessageText, nil); err == nil {
-		tb.Fatal("expected connection write to fail after peer close")
+	_, _, err := ws.Read(tb.Context())
+	if err == nil || errors.Is(err, context.Canceled) {
+		tb.Fatalf("expected connection close error, got %v", err)
 	}
 }
 
