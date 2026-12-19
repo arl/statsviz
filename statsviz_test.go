@@ -471,6 +471,24 @@ func checkClientsCount(t *testing.T, c *clients, want int) {
 	}
 }
 
+func TestClientsBroadcastDropsMessageForSlowClient(t *testing.T) {
+	wasDebug := debug.Load()
+	debug.Store(true)
+	t.Cleanup(func() { debug.Store(wasDebug) })
+
+	ch := make(chan []byte)
+	c := newClients(context.Background(), nil)
+	c.m[new(websocket.Conn)] = ch
+
+	c.broadcast([]byte("message"))
+
+	select {
+	case <-ch:
+		t.Fatal("broadcast delivered a message to a client that was not reading")
+	default:
+	}
+}
+
 func testRegister(t *testing.T, f http.Handler, baseURL string) {
 	testIndex(t, f, baseURL)
 	ws := strings.TrimRight(baseURL, "/") + "/ws"
@@ -478,6 +496,14 @@ func testRegister(t *testing.T, f http.Handler, baseURL string) {
 }
 
 func TestRegister(t *testing.T) {
+	t.Run("option error", func(t *testing.T) {
+		wantErr := errors.New("option failed")
+		err := Register(http.NewServeMux(), func(*Server) error { return wantErr })
+		if err != wantErr {
+			t.Fatalf("Register() error = %v, want %v", err, wantErr)
+		}
+	})
+
 	t.Run("defaultmux", func(t *testing.T) {
 		t.Parallel()
 
