@@ -64,6 +64,9 @@ func (c *clients) add(conn *websocket.Conn) {
 	go c.writeClient(connCtx, conn, ch, cancel, readerDone)
 }
 
+// drainReads reads from conn so that control frames (ping, pong, close) are
+// handled and disconnections are noticed. Clients aren't expected to send data
+// messages: receiving one closes the connection with StatusPolicyViolation.
 func drainReads(ctx context.Context, conn *websocket.Conn) {
 	// Avoid conn.CloseRead: on unexpected messages it calls Close, which waits up
 	// to 15s for the CloseRead goroutine to exit (coder/websocket v1.8.16).
