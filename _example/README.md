@@ -6,8 +6,11 @@ Examples
 Using `http.DefaultServeMux`:
  - [default/main.go](./default/main.go)
 
-Using your own `http.ServeMux`:
+Using your own `http.ServeMux` with `statsviz.Register`:
  - [mux/main.go](./mux/main.go)
+
+Manually registering Statsviz handlers on your own `http.ServeMux`:
+ - [handlers/main.go](./handlers/main.go)
 
 Use statsviz options API to serve Statsviz web UI on `/foo/bar` (instead of default
 `/debug/statsviz`) and send metrics with a frequency of _250ms_ (rather than _1s_):
@@ -21,9 +24,6 @@ Wrap statsviz handlers behind a middleware (HTTP Basic Authentication for exampl
 
 
 ## Using various Go libraries
-
-With [gorilla/mux](https://github.com/gorilla/mux) router:
- - [gorilla/main.go](./gorilla/main.go)
 
 Using [valyala/fasthttp](https://github.com/valyala/fasthttp) and [soheilhy/cmux](https://github.com/soheilhy/cmux):
  - [fasthttp/main.go](./fasthttp/main.go)
