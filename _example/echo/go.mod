@@ -1,14 +1,13 @@
 module example/echo
 
-go 1.25.0
+go 1.26.0
 
 require (
-	github.com/arl/statsviz v0.8.2
-	github.com/labstack/echo/v5 v5.2.1
+	github.com/arl/statsviz v0.8.3-0.20261220104508-7043ab322ee0
+	github.com/labstack/echo/v5 v5.5.0
 )
 
 require (
-	github.com/gorilla/websocket v1.5.3 // indirect
-	golang.org/x/sys v0.40.0 // indirect
-	golang.org/x/tools v0.40.0 // indirect
+	github.com/coder/websocket v1.8.17 // indirect
+	golang.org/x/net v0.65.0 // indirect
 )

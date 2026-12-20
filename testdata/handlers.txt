@@ -1,5 +1,5 @@
-cp $STATSVIZ_ROOT/_example/gorilla/main.go .
-cp $STATSVIZ_ROOT/_example/gorilla/go.mod .
+cp $STATSVIZ_ROOT/_example/handlers/main.go .
+cp $STATSVIZ_ROOT/_example/handlers/go.mod .
 
 go mod edit -replace=github.com/arl/statsviz=$STATSVIZ_ROOT
 go mod edit -replace=github.com/arl/statsviz/_example=$STATSVIZ_ROOT/_example

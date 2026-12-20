@@ -1,10 +1,10 @@
 module example/chi
 
-go 1.25
+go 1.26.0
 
 require (
-	github.com/arl/statsviz v0.8.2
-	github.com/go-chi/chi/v5 v5.3.0
+	github.com/arl/statsviz v0.8.3-0.20261220104508-7043ab322ee0
+	github.com/go-chi/chi/v5 v5.5.0
 )
 
-require github.com/gorilla/websocket v1.5.3 // indirect
+require github.com/coder/websocket v1.8.17 // indirect

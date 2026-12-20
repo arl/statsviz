@@ -1,20 +1,20 @@
 module example/fasthttp
 
-go 1.25.0
+go 1.26.0
 
 require (
-	github.com/arl/statsviz v0.8.2
+	github.com/arl/statsviz v0.8.3-0.20261220104508-7043ab322ee0
 	github.com/fasthttp/router v1.5.4
 	github.com/soheilhy/cmux v0.1.5
-	github.com/valyala/fasthttp v1.72.0
+	github.com/valyala/fasthttp v1.83.0
 )
 
 require (
-	github.com/andybalholm/brotli v1.2.1 // indirect
-	github.com/gorilla/websocket v1.5.3 // indirect
-	github.com/klauspost/compress v1.18.6 // indirect
-	github.com/savsgio/gotils v0.0.0-20240704082632-aef3928b8a38 // indirect
+	github.com/coder/websocket v1.8.17 // indirect
+	github.com/klauspost/compress v1.21.0 // indirect
+	github.com/molecule-man/go-brrr v1.3.2-0.20261101111244-7f3bd1ff320b // indirect
+	github.com/savsgio/gotils v0.0.0-20250924091648-bce9a52d7761 // indirect
 	github.com/valyala/bytebufferpool v1.0.0 // indirect
-	golang.org/x/net v0.56.0 // indirect
-	golang.org/x/text v0.38.0 // indirect
+	golang.org/x/net v0.65.0 // indirect
+	golang.org/x/text v0.45.0 // indirect
 )
