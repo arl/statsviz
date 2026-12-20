@@ -26,6 +26,11 @@ func newClients(ctx context.Context, cfg *plot.Config) *clients {
 	}
 }
 
+// closed reports whether the server has been closed.
+func (c *clients) closed() bool {
+	return c.ctx.Err() != nil
+}
+
 type wsmsg struct {
 	Event string `json:"event"`
 	Data  any    `json:"data"`
@@ -34,7 +39,9 @@ type wsmsg struct {
 func (c *clients) add(conn *websocket.Conn) {
 	dbglog("adding client")
 
-	if c.ctx.Err() != nil {
+	// Ws already refuses connections after Close, but Close may have been
+	// called while the connection was being upgraded.
+	if c.closed() {
 		conn.CloseNow()
 		return
 	}

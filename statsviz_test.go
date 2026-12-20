@@ -387,8 +387,13 @@ func testWsAddAfterServerClose(t *testing.T) {
 		srv, rawURL, httpClient := startSynctestWsServer(t, SendFrequency(time.Hour))
 		srv.Close()
 
-		ws := dialWs(t, rawURL, &websocket.DialOptions{HTTPClient: httpClient})
-		assertClosed(t, ws)
+		_, resp, err := websocket.Dial(t.Context(), rawURL, &websocket.DialOptions{HTTPClient: httpClient})
+		if err == nil {
+			t.Fatal("expected dial to fail after server close")
+		}
+		if resp == nil || resp.StatusCode != http.StatusServiceUnavailable {
+			t.Fatalf("dial response = %v, want %v", resp, http.StatusServiceUnavailable)
+		}
 		checkClientsCount(t, srv.clients, 0)
 	})
 }

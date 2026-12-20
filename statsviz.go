@@ -253,6 +253,14 @@ var wsAcceptOptions = sync.OnceValue(func() *websocket.AcceptOptions {
 // connection to the WebSocket protocol.
 func (s *Server) Ws() http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
+		// Refuse connections once the server is closed, before upgrading them.
+		// Otherwise the UI sees the WebSocket open, which resets its reconnection
+		// backoff, then closed right away, and reconnects twice per second.
+		if s.clients.closed() {
+			http.Error(w, "statsviz server closed", http.StatusServiceUnavailable)
+			return
+		}
+
 		ws, err := websocket.Accept(w, r, wsAcceptOptions())
 		if err != nil {
 			dbglog("failed to upgrade connection: %v", err)
