@@ -16,6 +16,7 @@ Unreleased
   * Simplify docker release scripts (#197)
   * Bump dependencies (#195, #220)
   * Replace gorilla/websocket with coder/websocket; require Go 1.26 (#226)
+  * Examples: various cleanups and library updates (#232)
 
 v0.8.2 / 2026-08-29
 ==============
