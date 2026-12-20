@@ -53,7 +53,10 @@ func (c *clients) add(conn *websocket.Conn) {
 		return
 	}
 
-	connCtx, cancel := context.WithCancel(c.ctx)
+	// Not derived from c.ctx: coder/websocket drops the connection as soon as
+	// the context passed to Reader is done, while on server close writeClient
+	// must first send a close frame, and drainReads read the client's reply.
+	connCtx, cancel := context.WithCancel(context.Background())
 	readerDone := make(chan struct{})
 	go func() {
 		defer close(readerDone)
@@ -118,6 +121,9 @@ func (c *clients) writeClient(
 
 	for {
 		select {
+		case <-c.ctx.Done():
+			conn.Close(websocket.StatusGoingAway, "server closed")
+			return
 		case <-connCtx.Done():
 			return
 		case msg := <-ch:

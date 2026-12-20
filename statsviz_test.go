@@ -375,9 +375,20 @@ func testWsServerClose(t *testing.T) {
 		srv, rawURL, httpClient := startSynctestWsServer(t, SendFrequency(time.Hour))
 		ws := dialAndReadConfigWithOptions(t, rawURL, &websocket.DialOptions{HTTPClient: httpClient})
 
+		start := time.Now()
 		srv.Close()
-		assertClosed(t, ws)
+
+		_, _, err := ws.Read(t.Context())
+		if got := websocket.CloseStatus(err); got != websocket.StatusGoingAway {
+			t.Fatalf("close status = %v (err=%v), want %v", got, err, websocket.StatusGoingAway)
+		}
 		checkClientsCount(t, srv.clients, 0)
+
+		// The bubble's clock only moves if something waits on a timer, such as
+		// a close handshake timing out.
+		if d := time.Since(start); d != 0 {
+			t.Errorf("closing the connection took %v, want no wait", d)
+		}
 	})
 }
 
