@@ -1,4 +1,4 @@
-module example/default
+module example/userplots
 
 go 1.26.0
 

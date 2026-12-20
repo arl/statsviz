@@ -1,4 +1,4 @@
-module example/default
+module example/zerovalue
 
 go 1.26.0
 
