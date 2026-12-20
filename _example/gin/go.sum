@@ -1,5 +1,5 @@
-github.com/arl/statsviz v0.8.3-0.20261220004334-65170c101c67 h1:cfi7NZaOJ+DKmoBUGvWut6YeUrADNPLytzdFm3Fz9wk=
-github.com/arl/statsviz v0.8.3-0.20261220004334-65170c101c67/go.mod h1:nGNrfUXSxgC+yHIoEeYGA3iVj7oDTWiWeEE1ZBNiGhY=
+github.com/arl/statsviz v0.8.3-0.20261220104508-7043ab322ee0 h1:qGDfx7B1je6oGbE8nvTlVw61iem1cH+jrkV5y1HuluE=
+github.com/arl/statsviz v0.8.3-0.20261220104508-7043ab322ee0/go.mod h1:nGNrfUXSxgC+yHIoEeYGA3iVj7oDTWiWeEE1ZBNiGhY=
 github.com/bytedance/gopkg v0.1.4 h1:oZnQwnX82KAIWb7033bEwtxvTqXcYMxDBaQxo5JJHWM=
 github.com/bytedance/gopkg v0.1.4/go.mod h1:v1zWfPm21Fb+OsyXN2VAHdL6TBb2L88anLQgdyje6R4=
 github.com/bytedance/sonic v1.16.0 h1:puri8XAtl1iWvIEPbrzEn1lJ+wFF4ra1GN+lt1Y97go=
@@ -54,8 +54,8 @@ github.com/quic-go/go-ossfuzz-seeds v0.1.0 h1:APacT+iIaNF6fd8AGEiN3bT/Jtkd2jz4v4
 github.com/quic-go/go-ossfuzz-seeds v0.1.0/go.mod h1:3IOHRbJIc+L6YKMwfDtJAM9Vj9k0YY4muhuyUYk5tbk=
 github.com/quic-go/qpack v0.6.0 h1:g7W+BMYynC1LbYLSqRt8PBg5Tgwxn214ZZR34VIOjz8=
 github.com/quic-go/qpack v0.6.0/go.mod h1:lUpLKChi8njB4ty2bFLX2x4gzDqXwUpaO1DP9qMDZII=
-github.com/quic-go/quic-go v0.66.0 h1:NCsBBGZrI2HZC6aKt4I89T5i4Crt39EYNqkh0w2Wgmg=
-github.com/quic-go/quic-go v0.66.0/go.mod h1:RAro2j2yN9a9EiPACLHT9IB2NXCvGQmmo/alT0yYI0w=
+github.com/quic-go/quic-go v0.67.0 h1:Hkbp3hI0oyGE3yAo/+HlqLNnxhoxwdW397waplyrXCQ=
+github.com/quic-go/quic-go v0.67.0/go.mod h1:EsGfq90HtWYx4/Spn8YTmFdqUXf0XeyR9nsm+Yz4/LU=
 github.com/rogpeppe/go-internal v1.16.0 h1:O9DK+vNMDVGLr2BeZqmpLeMjiMNkuXfcqntWbZV6S5g=
 github.com/rogpeppe/go-internal v1.16.0/go.mod h1:DrUVZyrJU+txYW5/1kwtXQSMFio52ZOxX7yM1VHvnxs=
 github.com/stretchr/objx v0.1.0/go.mod h1:HFkY916IF+rwdDfMAkV7OtwuqBVzrE8GR6GFx+wExME=

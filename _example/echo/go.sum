@@ -1,5 +1,5 @@
-github.com/arl/statsviz v0.8.3-0.20261220004334-65170c101c67 h1:cfi7NZaOJ+DKmoBUGvWut6YeUrADNPLytzdFm3Fz9wk=
-github.com/arl/statsviz v0.8.3-0.20261220004334-65170c101c67/go.mod h1:nGNrfUXSxgC+yHIoEeYGA3iVj7oDTWiWeEE1ZBNiGhY=
+github.com/arl/statsviz v0.8.3-0.20261220104508-7043ab322ee0 h1:qGDfx7B1je6oGbE8nvTlVw61iem1cH+jrkV5y1HuluE=
+github.com/arl/statsviz v0.8.3-0.20261220104508-7043ab322ee0/go.mod h1:nGNrfUXSxgC+yHIoEeYGA3iVj7oDTWiWeEE1ZBNiGhY=
 github.com/coder/websocket v1.8.17 h1:nA5x7JVYEZI8GU0EG97skw9fhLA7pmsODOSM8En1JdU=
 github.com/coder/websocket v1.8.17/go.mod h1:slZlZ2RCpBuY7SoXP2ua+STdhFHqyi8S9HbNrP06H18=
 github.com/davecgh/go-spew v1.1.1 h1:vj9j/u1bqnvCEfJOwUhtlOARqs3+rkHYY13jYWTU97c=

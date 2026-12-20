@@ -3,7 +3,7 @@ module example/chi
 go 1.26.0
 
 require (
-	github.com/arl/statsviz v0.8.3-0.20261220004334-65170c101c67
+	github.com/arl/statsviz v0.8.3-0.20261220104508-7043ab322ee0
 	github.com/go-chi/chi/v5 v5.5.0
 )
 

@@ -3,7 +3,7 @@ module example/iris
 go 1.27
 
 require (
-	github.com/arl/statsviz v0.8.3-0.20261220004334-65170c101c67
+	github.com/arl/statsviz v0.8.3-0.20261220104508-7043ab322ee0
 	github.com/kataras/iris/v12 v12.2.12
 )
 
@@ -19,7 +19,7 @@ require (
 	github.com/fatih/structs v1.1.0 // indirect
 	github.com/flosch/pongo2/v4 v4.0.2 // indirect
 	github.com/golang/snappy v1.0.0 // indirect
-	github.com/gomarkdown/markdown v0.0.0-20261219121802-6a3acb98f3bc // indirect
+	github.com/gomarkdown/markdown v0.0.0-20261220192338-9821ae84f0d4 // indirect
 	github.com/google/uuid v1.6.0 // indirect
 	github.com/gorilla/css v1.0.1 // indirect
 	github.com/iris-contrib/schema v0.0.6 // indirect
