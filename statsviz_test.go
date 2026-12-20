@@ -20,6 +20,7 @@ import (
 	"github.com/coder/websocket"
 	"github.com/coder/websocket/wsjson"
 
+	"github.com/arl/statsviz/internal/nettest"
 	"github.com/arl/statsviz/internal/static"
 )
 
@@ -141,13 +142,13 @@ func startTestWsServer(tb testing.TB, opts ...Option) (*Server, string) {
 
 func startSynctestWsServer(tb testing.TB, opts ...Option) (*Server, string, *http.Client) {
 	tb.Helper()
-	li := fakeNetListen()
+	li := nettest.NewListener()
 	return startSynctestWsServerWithListener(tb, li, li, opts...)
 }
 
 func startSynctestWsServerWithListener(
 	tb testing.TB,
-	li *fakeNetListener,
+	li *nettest.Listener,
 	listener net.Listener,
 	opts ...Option,
 ) (*Server, string, *http.Client) {
@@ -170,7 +171,7 @@ func startSynctestWsServerWithListener(
 	httpClient := &http.Client{
 		Transport: &http.Transport{
 			DialContext: func(context.Context, string, string) (net.Conn, error) {
-				return li.connect(), nil
+				return li.NewConn(), nil
 			},
 		},
 	}
@@ -412,7 +413,7 @@ func testWsAddAfterServerClose(t *testing.T) {
 
 func startWriteFailServer(tb testing.TB, failFrame bool) (*Server, string, *http.Client, *atomic.Bool) {
 	tb.Helper()
-	li := fakeNetListen()
+	li := nettest.NewListener()
 	var failWrite atomic.Bool
 	listener := &writeFailListener{Listener: li, failWrite: &failWrite, failFrame: failFrame}
 	srv, rawURL, httpClient := startSynctestWsServerWithListener(
@@ -450,15 +451,25 @@ func testWsWriteTimeout(t *testing.T) {
 	t.Parallel()
 
 	synctest.Test(t, func(t *testing.T) {
-		li := fakeNetListen()
-		li.trackConns = true
-		srv, rawURL, httpClient := startSynctestWsServerWithListener(t, li, li, SendFrequency(time.Hour))
+		li := nettest.NewListener()
+		srv, rawURL, _ := startSynctestWsServerWithListener(t, li, li, SendFrequency(time.Hour))
+
+		// Dial with our own client to get hold of the client side of the conn.
+		var cli *nettest.Conn
+		httpClient := &http.Client{
+			Transport: &http.Transport{
+				DialContext: func(context.Context, string, string) (net.Conn, error) {
+					cli = li.NewConn()
+					return cli, nil
+				},
+			},
+		}
 		dialAndReadConfigWithOptions(t, rawURL, &websocket.DialOptions{HTTPClient: httpClient})
 		checkClientsCount(t, srv.clients, 1)
 
 		// The client stops reading: once its 1-byte read buffer is full,
 		// server writes block.
-		li.conns[0].peer.SetReadBufferSize(1)
+		cli.SetReadBufferSize(1)
 		srv.clients.broadcast([]byte(`{"event":"data"}`))
 		synctest.Wait()
 		checkClientsCount(t, srv.clients, 1)

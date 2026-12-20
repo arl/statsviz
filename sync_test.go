@@ -14,6 +14,8 @@ import (
 
 	"github.com/coder/websocket"
 	"github.com/coder/websocket/wsjson"
+
+	"github.com/arl/statsviz/internal/nettest"
 )
 
 func TestWsConcurrent(t *testing.T) {
@@ -23,7 +25,7 @@ func TestWsConcurrent(t *testing.T) {
 		srv := newServer(t)
 		srv.Register(http.NewServeMux())
 
-		li := fakeNetListen()
+		li := nettest.NewListener()
 		s := &httptest.Server{
 			Listener: li,
 			Config:   &http.Server{Handler: srv.Ws()},
@@ -45,7 +47,7 @@ func TestWsConcurrent(t *testing.T) {
 		httpClient := &http.Client{
 			Transport: &http.Transport{
 				DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
-					c := li.connect()
+					c := li.NewConn()
 					return c, nil
 				},
 			},
