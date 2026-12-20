@@ -309,6 +309,7 @@ func TestWsControlAndLifecycle(t *testing.T) {
 	t.Run("add-after-server-close", testWsAddAfterServerClose)
 	t.Run("config-write-error", testWsConfigWriteError)
 	t.Run("write-error", testWsWriteError)
+	t.Run("write-timeout", testWsWriteTimeout)
 }
 
 func testWsPingAndClientClose(t *testing.T) {
@@ -430,6 +431,28 @@ func testWsWriteError(t *testing.T) {
 
 		failWrite.Store(true)
 		srv.clients.broadcast([]byte(`{}`))
+		checkClientsCount(t, srv.clients, 0)
+	})
+}
+
+func testWsWriteTimeout(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		li := fakeNetListen()
+		li.trackConns = true
+		srv, rawURL, httpClient := startSynctestWsServerWithListener(t, li, li, SendFrequency(time.Hour))
+		dialAndReadConfigWithOptions(t, rawURL, &websocket.DialOptions{HTTPClient: httpClient})
+		checkClientsCount(t, srv.clients, 1)
+
+		// The client stops reading: once its 1-byte read buffer is full,
+		// server writes block.
+		li.conns[0].peer.SetReadBufferSize(1)
+		srv.clients.broadcast([]byte(`{"event":"data"}`))
+		synctest.Wait()
+		checkClientsCount(t, srv.clients, 1)
+
+		time.Sleep(writeTimeout)
 		checkClientsCount(t, srv.clients, 0)
 	})
 }

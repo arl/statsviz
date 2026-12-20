@@ -3,12 +3,19 @@ package statsviz
 import (
 	"context"
 	"sync"
+	"time"
 
 	"github.com/coder/websocket"
 	"github.com/coder/websocket/wsjson"
 
 	"github.com/arl/statsviz/internal/plot"
 )
+
+// writeTimeout bounds the time a single message can take to be written to a
+// client. A client that stops reading while keeping its connection open is
+// dropped after that, rather than holding its goroutine and connection until
+// the server is closed.
+const writeTimeout = 10 * time.Second
 
 type clients struct {
 	cfg *plot.Config
@@ -55,7 +62,9 @@ func (c *clients) add(conn *websocket.Conn) {
 	}()
 
 	// Send config first.
-	err := wsjson.Write(connCtx, conn, wsmsg{Event: "config", Data: c.cfg})
+	wctx, wcancel := context.WithTimeout(connCtx, writeTimeout)
+	err := wsjson.Write(wctx, conn, wsmsg{Event: "config", Data: c.cfg})
+	wcancel()
 	if err != nil {
 		dbglog("failed to send config: %v", err)
 		cleanupClient(conn, cancel, readerDone)
@@ -112,7 +121,11 @@ func (c *clients) writeClient(
 		case <-connCtx.Done():
 			return
 		case msg := <-ch:
-			if err := conn.Write(connCtx, websocket.MessageText, msg); err != nil {
+			// If the write times out, the connection is closed.
+			wctx, wcancel := context.WithTimeout(connCtx, writeTimeout)
+			err := conn.Write(wctx, websocket.MessageText, msg)
+			wcancel()
+			if err != nil {
 				dbglog("failed to send data: %v", err)
 				return
 			}
