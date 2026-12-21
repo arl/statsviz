@@ -194,14 +194,14 @@ func assertClosed(tb testing.TB, ws *websocket.Conn) {
 	}
 }
 
-func testWs(t *testing.T, f http.Handler, URL string) {
-	t.Helper()
+func testWs(tb testing.TB, f http.Handler, URL string) {
+	tb.Helper()
 
 	s := httptest.NewServer(f)
-	t.Cleanup(s.Close)
+	tb.Cleanup(s.Close)
 
-	ws := dialAndReadConfig(t, wsURL(t, s.URL, URL))
-	ctx := t.Context()
+	ws := dialAndReadConfig(tb, wsURL(tb, s.URL, URL))
+	ctx := tb.Context()
 
 	// Check the content of 2 consecutive payloads.
 	for range 2 {
@@ -219,21 +219,21 @@ func testWs(t *testing.T, f http.Handler, URL string) {
 		}
 
 		if err := wsjson.Read(ctx, ws, &msg); err != nil {
-			t.Fatalf("failed reading json from websocket: %v", err)
+			tb.Fatalf("failed reading json from websocket: %v", err)
 		}
 
 		// The time series must have one and only one element
 		if len(msg.Data.Series.CGo) != 1 {
-			t.Errorf("len(cgo) = %d, want 1", len(msg.Data.Series.CGo))
+			tb.Errorf("len(cgo) = %d, want 1", len(msg.Data.Series.CGo))
 		}
 		// Heatmaps should have many elements, check that there's more than one.
 		if len(msg.Data.Series.SizeClasses) <= 1 {
-			t.Errorf("len(sizeClasses) = %d, want > 1", len(msg.Data.Series.SizeClasses))
+			tb.Errorf("len(sizeClasses) = %d, want > 1", len(msg.Data.Series.SizeClasses))
 		}
 	}
 
 	if err := ws.Close(websocket.StatusNormalClosure, ""); err != nil {
-		t.Fatalf("failed closing websocket: %v", err)
+		tb.Fatalf("failed closing websocket: %v", err)
 	}
 }
 
@@ -508,15 +508,15 @@ func (c *writeFailConn) Write(p []byte) (int, error) {
 	return c.Conn.Write(p)
 }
 
-func checkClientsCount(t *testing.T, c *clients, want int) {
-	t.Helper()
+func checkClientsCount(tb testing.TB, c *clients, want int) {
+	tb.Helper()
 
 	synctest.Wait()
 	c.mu.RLock()
 	got := len(c.m)
 	c.mu.RUnlock()
 	if got != want {
-		t.Fatalf("clients count = %d, want %d", got, want)
+		tb.Fatalf("clients count = %d, want %d", got, want)
 	}
 }
 
