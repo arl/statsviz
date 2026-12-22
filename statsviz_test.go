@@ -296,19 +296,7 @@ func TestWsDebug(t *testing.T) {
 	}
 }
 
-func TestWsControlAndLifecycle(t *testing.T) {
-	t.Parallel()
-
-	t.Run("ping-and-client-close", testWsPingAndClientClose)
-	t.Run("unexpected-client-message", testWsUnexpectedClientMessage)
-	t.Run("server-close", testWsServerClose)
-	t.Run("add-after-server-close", testWsAddAfterServerClose)
-	t.Run("config-write-error", testWsConfigWriteError)
-	t.Run("write-error", testWsWriteError)
-	t.Run("write-timeout", testWsWriteTimeout)
-}
-
-func testWsPingAndClientClose(t *testing.T) {
+func TestWsPingAndClientClose(t *testing.T) {
 	t.Parallel()
 
 	synctest.Test(t, func(t *testing.T) {
@@ -343,7 +331,7 @@ func testWsPingAndClientClose(t *testing.T) {
 	})
 }
 
-func testWsUnexpectedClientMessage(t *testing.T) {
+func TestWsUnexpectedClientMessage(t *testing.T) {
 	t.Parallel()
 
 	synctest.Test(t, func(t *testing.T) {
@@ -364,7 +352,7 @@ func testWsUnexpectedClientMessage(t *testing.T) {
 	})
 }
 
-func testWsServerClose(t *testing.T) {
+func TestWsServerClose(t *testing.T) {
 	t.Parallel()
 
 	synctest.Test(t, func(t *testing.T) {
@@ -388,7 +376,7 @@ func testWsServerClose(t *testing.T) {
 	})
 }
 
-func testWsAddAfterServerClose(t *testing.T) {
+func TestWsAddAfterServerClose(t *testing.T) {
 	t.Parallel()
 
 	synctest.Test(t, func(t *testing.T) {
@@ -417,7 +405,7 @@ func startWriteFailServer(tb testing.TB, failFrame bool) (*Server, string, *http
 	return srv, rawURL, httpClient, &failWrite
 }
 
-func testWsConfigWriteError(t *testing.T) {
+func TestWsConfigWriteError(t *testing.T) {
 	t.Parallel()
 
 	synctest.Test(t, func(t *testing.T) {
@@ -428,7 +416,7 @@ func testWsConfigWriteError(t *testing.T) {
 	})
 }
 
-func testWsWriteError(t *testing.T) {
+func TestWsWriteError(t *testing.T) {
 	t.Parallel()
 
 	synctest.Test(t, func(t *testing.T) {
@@ -442,7 +430,7 @@ func testWsWriteError(t *testing.T) {
 	})
 }
 
-func testWsWriteTimeout(t *testing.T) {
+func TestWsWriteTimeout(t *testing.T) {
 	t.Parallel()
 
 	synctest.Test(t, func(t *testing.T) {
