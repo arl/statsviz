@@ -296,6 +296,47 @@ func TestWsDebug(t *testing.T) {
 	}
 }
 
+func TestWsConcurrent(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		_, rawURL, httpClient := startSynctestWsServer(t)
+		ctx := t.Context()
+
+		const numConns = 10
+		const numMessages = 200
+
+		var wg sync.WaitGroup
+		for range numConns {
+			wg.Go(func() {
+				ws, _, err := websocket.Dial(ctx, rawURL, &websocket.DialOptions{HTTPClient: httpClient})
+				if err != nil {
+					t.Errorf("dial failed: %v", err)
+					return
+				}
+				defer ws.CloseNow()
+				// The config message is larger than coder/websocket's 32KiB default limit.
+				ws.SetReadLimit(-1)
+
+				// Read the config, then data messages, while the other
+				// connections do the same.
+				for range 1 + numMessages {
+					var msg map[string]any
+					if err := wsjson.Read(ctx, ws, &msg); err != nil {
+						t.Errorf("read failed: %v", err)
+						return
+					}
+				}
+
+				if err := ws.Close(websocket.StatusNormalClosure, ""); err != nil {
+					t.Errorf("close failed: %v", err)
+				}
+			})
+		}
+		wg.Wait()
+	})
+}
+
 func TestWsPingAndClientClose(t *testing.T) {
 	t.Parallel()
 
@@ -504,17 +545,13 @@ func checkClientsCount(tb testing.TB, c *clients, want int) {
 }
 
 func TestClientsBroadcastDropsMessageForSlowClient(t *testing.T) {
-	ch := make(chan []byte)
-	c := newClients(context.Background(), nil)
-	c.m[new(websocket.Conn)] = ch
+	t.Parallel()
 
+	c := newClients(t.Context(), nil)
+	c.m[new(websocket.Conn)] = make(chan []byte) // nobody receives
+
+	// Must not block: the message is dropped for that client.
 	c.broadcast([]byte("message"))
-
-	select {
-	case <-ch:
-		t.Fatal("broadcast delivered a message to a client that was not reading")
-	default:
-	}
 }
 
 func TestZeroValueServer(t *testing.T) {
