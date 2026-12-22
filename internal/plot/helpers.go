@@ -2,7 +2,6 @@ package plot
 
 import (
 	"math"
-	"runtime/debug"
 	"runtime/metrics"
 	"time"
 )
@@ -125,13 +124,4 @@ func noLimit() transform {
 		}
 		return cur
 	}
-}
-
-func goversion() string {
-	bnfo, ok := debug.ReadBuildInfo()
-	if ok {
-		return bnfo.GoVersion
-	}
-
-	return "<unknown version>"
 }

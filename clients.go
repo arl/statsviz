@@ -3,12 +3,19 @@ package statsviz
 import (
 	"context"
 	"sync"
+	"time"
 
 	"github.com/coder/websocket"
 	"github.com/coder/websocket/wsjson"
 
 	"github.com/arl/statsviz/internal/plot"
 )
+
+// writeTimeout bounds the time a single message can take to be written to a
+// client. A client that stops reading while keeping its connection open is
+// dropped after that, rather than holding its goroutine and connection until
+// the server is closed.
+const writeTimeout = 10 * time.Second
 
 type clients struct {
 	cfg *plot.Config
@@ -26,42 +33,70 @@ func newClients(ctx context.Context, cfg *plot.Config) *clients {
 	}
 }
 
+// closed reports whether the server has been closed.
+func (c *clients) closed() bool {
+	return c.ctx.Err() != nil
+}
+
 type wsmsg struct {
 	Event string `json:"event"`
 	Data  any    `json:"data"`
 }
 
+// client is a connected WebSocket client.
+type client struct {
+	conn *websocket.Conn
+	ch   chan []byte // messages to send, from broadcast
+
+	// ctx is done once the connection is over. It's not derived from the
+	// server's context: coder/websocket drops the connection as soon as the
+	// context passed to Reader is done, while on server close writeClient must
+	// first send a close frame, and drainReads read the client's reply.
+	ctx    context.Context
+	cancel context.CancelFunc
+
+	readerDone chan struct{} // closed once drainReads has returned
+}
+
 func (c *clients) add(conn *websocket.Conn) {
 	dbglog("adding client")
 
-	if c.ctx.Err() != nil {
+	// Ws already refuses connections after Close, but Close may have been
+	// called while the connection was being upgraded.
+	if c.closed() {
 		conn.CloseNow()
 		return
 	}
 
-	connCtx, cancel := context.WithCancel(c.ctx)
-	readerDone := make(chan struct{})
+	ctx, cancel := context.WithCancel(context.Background())
+	cl := &client{
+		conn:       conn,
+		ch:         make(chan []byte),
+		ctx:        ctx,
+		cancel:     cancel,
+		readerDone: make(chan struct{}),
+	}
 	go func() {
-		defer close(readerDone)
-		defer cancel()
-		drainReads(connCtx, conn)
+		defer close(cl.readerDone)
+		defer cl.cancel()
+		drainReads(cl.ctx, conn)
 	}()
 
 	// Send config first.
-	err := wsjson.Write(connCtx, conn, wsmsg{Event: "config", Data: c.cfg})
+	wctx, wcancel := context.WithTimeout(cl.ctx, writeTimeout)
+	err := wsjson.Write(wctx, conn, wsmsg{Event: "config", Data: c.cfg})
+	wcancel()
 	if err != nil {
 		dbglog("failed to send config: %v", err)
-		cleanupClient(conn, cancel, readerDone)
+		cl.close()
 		return
 	}
 
-	ch := make(chan []byte)
-
 	c.mu.Lock()
-	c.m[conn] = ch
+	c.m[conn] = cl.ch
 	c.mu.Unlock()
 
-	go c.writeClient(connCtx, conn, ch, cancel, readerDone)
+	go c.writeClient(cl)
 }
 
 // drainReads reads from conn so that control frames (ping, pong, close) are
@@ -69,7 +104,7 @@ func (c *clients) add(conn *websocket.Conn) {
 // messages: receiving one closes the connection with StatusPolicyViolation.
 func drainReads(ctx context.Context, conn *websocket.Conn) {
 	// Avoid conn.CloseRead: on unexpected messages it calls Close, which waits up
-	// to 15s for the CloseRead goroutine to exit (coder/websocket v1.8.16).
+	// to 15s for the CloseRead goroutine to exit (as of coder/websocket v1.8.17).
 	_, _, err := conn.Reader(ctx)
 	if err == nil {
 		conn.Close(websocket.StatusPolicyViolation, "unexpected data message")
@@ -78,34 +113,39 @@ func drainReads(ctx context.Context, conn *websocket.Conn) {
 	conn.CloseNow()
 }
 
-func cleanupClient(conn *websocket.Conn, cancel context.CancelFunc, readerDone <-chan struct{}) {
-	cancel()
-	conn.CloseNow()
-	<-readerDone
+// close closes the connection, if still open, and waits for drainReads to
+// return.
+func (cl *client) close() {
+	cl.cancel()
+	cl.conn.CloseNow()
+	<-cl.readerDone
 }
 
-func (c *clients) writeClient(
-	connCtx context.Context,
-	conn *websocket.Conn,
-	ch <-chan []byte,
-	cancel context.CancelFunc,
-	readerDone <-chan struct{},
-) {
+// writeClient sends the broadcast messages to cl until the connection is over
+// or the server is closed, then removes cl.
+func (c *clients) writeClient(cl *client) {
 	defer func() {
 		c.mu.Lock()
-		delete(c.m, conn)
+		delete(c.m, cl.conn)
 		c.mu.Unlock()
 
-		cleanupClient(conn, cancel, readerDone)
+		cl.close()
 		dbglog("removed client")
 	}()
 
 	for {
 		select {
-		case <-connCtx.Done():
+		case <-c.ctx.Done():
+			cl.conn.Close(websocket.StatusGoingAway, "server closed")
 			return
-		case msg := <-ch:
-			if err := conn.Write(connCtx, websocket.MessageText, msg); err != nil {
+		case <-cl.ctx.Done():
+			return
+		case msg := <-cl.ch:
+			// If the write times out, the connection is closed.
+			wctx, wcancel := context.WithTimeout(cl.ctx, writeTimeout)
+			err := cl.conn.Write(wctx, websocket.MessageText, msg)
+			wcancel()
+			if err != nil {
 				dbglog("failed to send data: %v", err)
 				return
 			}

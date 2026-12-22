@@ -27,16 +27,16 @@
 //
 // # Advanced usage:
 //
-// If you want more control over Statsviz HTTP handlers, for examples if:
+// If you want more control over Statsviz HTTP handlers, for example if:
 //   - you're using some HTTP framework
 //   - you want to place Statsviz handler behind some middleware
 //
 // then use [NewServer] to obtain a [Server] instance. Both the [Server.Index] and
-// [Server.Ws]() methods return [http.HandlerFunc].
+// [Server.Ws] methods return [http.HandlerFunc].
 //
-//	srv, err := statsviz.NewServer(); // Create server or handle error
-//	srv.Index()                       // UI (dashboard) http.HandlerFunc
-//	srv.Ws()                          // Websocket http.HandlerFunc
+//	srv, err := statsviz.NewServer() // Create server or handle error
+//	srv.Index()                      // UI (dashboard) http.HandlerFunc
+//	srv.Ws()                         // WebSocket http.HandlerFunc
 package statsviz
 
 import (
@@ -48,7 +48,6 @@ import (
 	"strconv"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"time"
 
 	"github.com/coder/websocket"
@@ -105,7 +104,7 @@ type Server struct {
 // NewServer constructs a new Statsviz Server with the provided options, or the
 // default settings.
 //
-// Note that once the server is created, its HTTP handlers needs to be registered
+// Note that once the server is created, its HTTP handlers need to be registered
 // with some HTTP server. You can either use the Register method or register yourself
 // the Index and Ws handlers.
 func NewServer(opts ...Option) (*Server, error) {
@@ -164,13 +163,18 @@ func (s *Server) init(opts ...Option) error {
 	return nil
 }
 
+// initZero initializes a zero-value Server with the default options.
+func (s *Server) initZero() {
+	if s.plots == nil {
+		s.init() // can't fail without options
+	}
+}
+
 // Register registers the Statsviz HTTP handlers on the provided mux.
 //
 // Register must be called once per application.
 func (s *Server) Register(mux *http.ServeMux) {
-	if s.plots == nil {
-		s.init()
-	}
+	s.initZero()
 
 	mux.Handle(s.root+"/", s.Index())
 	mux.HandleFunc(s.root+"/ws", s.Ws())
@@ -178,7 +182,9 @@ func (s *Server) Register(mux *http.ServeMux) {
 
 // Close releases all resources used by the Server.
 func (s *Server) Close() error {
-	s.cancel()
+	if s.cancel != nil {
+		s.cancel()
+	}
 	return nil
 }
 
@@ -192,7 +198,7 @@ type Option func(*Server) error
 func SendFrequency(intv time.Duration) Option {
 	return func(s *Server) error {
 		if intv <= 0 {
-			return fmt.Errorf("frequency must be a positive integer")
+			return fmt.Errorf("send frequency must be positive")
 		}
 		s.interval = intv
 		return nil
@@ -208,7 +214,7 @@ func Root(path string) Option {
 	}
 }
 
-// TimeseriesPlot adds a new time series plot to Statsviz. This options can
+// TimeseriesPlot adds a new time series plot to Statsviz. This option can
 // be added multiple times.
 func TimeseriesPlot(tsp TimeSeriesPlot) Option {
 	return func(s *Server) error {
@@ -219,8 +225,10 @@ func TimeseriesPlot(tsp TimeSeriesPlot) Option {
 
 // Index returns the index handler, which responds with the Statsviz user
 // interface HTML page. By default, the handler is served at the path specified
-// by the root. Use [WithRoot] to change the path.
+// by the root. Use [Root] to change the path.
 func (s *Server) Index() http.HandlerFunc {
+	s.initZero()
+
 	dist := http.FileServerFS(static.Assets())
 	return http.StripPrefix(s.root+"/", dist).ServeHTTP
 }
@@ -236,27 +244,38 @@ func parseBoolEnv(name string) bool {
 	return val
 }
 
-var debug atomic.Bool
+// debug reports whether the STATSVIZ_DEBUG environment variable enables debug
+// mode: debug logging, and WebSocket connections from any origin.
+var debug = sync.OnceValue(func() bool {
+	return parseBoolEnv("STATSVIZ_DEBUG")
+})
 
 func dbglog(format string, args ...any) {
-	if debug.Load() {
+	if debug() {
 		fmt.Fprintf(os.Stderr, "statsviz: "+format+"\n", args...)
 	}
 }
 
 var wsAcceptOptions = sync.OnceValue(func() *websocket.AcceptOptions {
-	dbg := parseBoolEnv("STATSVIZ_DEBUG")
-	debug.Store(dbg)
-
 	// Allow all origins in debug mode.
-	return &websocket.AcceptOptions{InsecureSkipVerify: dbg}
+	return &websocket.AcceptOptions{InsecureSkipVerify: debug()}
 })
 
 // Ws returns the WebSocket handler used by Statsviz to send application
 // metrics. The underlying net.Conn is used to upgrade the HTTP server
 // connection to the WebSocket protocol.
 func (s *Server) Ws() http.HandlerFunc {
+	s.initZero()
+
 	return func(w http.ResponseWriter, r *http.Request) {
+		// Refuse connections once the server is closed, before upgrading them.
+		// Otherwise the UI sees the WebSocket open, which resets its reconnection
+		// backoff, then closed right away, and reconnects twice per second.
+		if s.clients.closed() {
+			http.Error(w, "statsviz server closed", http.StatusServiceUnavailable)
+			return
+		}
+
 		ws, err := websocket.Accept(w, r, wsAcceptOptions())
 		if err != nil {
 			dbglog("failed to upgrade connection: %v", err)
