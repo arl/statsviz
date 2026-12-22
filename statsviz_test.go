@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/exec"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"testing/synctest"
@@ -24,10 +25,10 @@ import (
 	"github.com/arl/statsviz/internal/static"
 )
 
-func testIndex(t *testing.T, f http.Handler, url string) {
-	t.Helper()
+func testIndex(tb testing.TB, f http.Handler, rawURL string) {
+	tb.Helper()
 
-	req := httptest.NewRequest("GET", url, nil)
+	req := httptest.NewRequest("GET", rawURL, nil)
 	w := httptest.NewRecorder()
 	f.ServeHTTP(w, req)
 
@@ -35,21 +36,21 @@ func testIndex(t *testing.T, f http.Handler, url string) {
 	httpindex, _ := io.ReadAll(resp.Body)
 
 	if resp.StatusCode != http.StatusOK {
-		t.Errorf("http status %v, want %v", resp.StatusCode, http.StatusOK)
+		tb.Errorf("http status %v, want %v", resp.StatusCode, http.StatusOK)
 	}
 
 	if resp.Header.Get("Content-Type") != "text/html; charset=utf-8" {
-		t.Errorf("header[Content-Type] %s, want %s", resp.Header.Get("Content-Type"), "text/html; charset=utf-8")
+		tb.Errorf("header[Content-Type] %s, want %s", resp.Header.Get("Content-Type"), "text/html; charset=utf-8")
 	}
 
 	fhtml, err := static.Assets().Open("index.html")
 	if err != nil {
-		t.Fatalf("couldn't read index.html from assets Fs: %v", err)
+		tb.Fatalf("couldn't read index.html from assets Fs: %v", err)
 	}
 	fsindex, _ := io.ReadAll(fhtml)
 
 	if !bytes.Equal(fsindex, httpindex) {
-		t.Errorf("read body is not that of index.html from assets")
+		tb.Errorf("read body is not that of index.html from assets")
 	}
 }
 
@@ -60,6 +61,7 @@ func newServer(tb testing.TB, opts ...Option) *Server {
 	if err != nil {
 		tb.Fatal(err)
 	}
+	tb.Cleanup(func() { _ = srv.Close() })
 	return srv
 }
 
@@ -105,6 +107,7 @@ func dialWs(tb testing.TB, rawURL string, opts *websocket.DialOptions) *websocke
 		tb.Fatal(err)
 	}
 	tb.Cleanup(func() { _ = ws.CloseNow() })
+	// The config message is larger than coder/websocket's 32KiB default limit.
 	ws.SetReadLimit(-1)
 	return ws
 }
@@ -132,8 +135,6 @@ func startTestWsServer(tb testing.TB, opts ...Option) (*Server, string) {
 	tb.Helper()
 
 	srv := newServer(tb, opts...)
-	tb.Cleanup(func() { _ = srv.Close() })
-
 	s := httptest.NewServer(srv.Ws())
 	tb.Cleanup(s.Close)
 
@@ -162,12 +163,6 @@ func startSynctestWsServerWithListener(
 	}
 	s.Start()
 
-	u, err := url.Parse(s.URL)
-	if err != nil {
-		tb.Fatal(err)
-	}
-	u.Scheme = "ws"
-
 	httpClient := &http.Client{
 		Transport: &http.Transport{
 			DialContext: func(context.Context, string, string) (net.Conn, error) {
@@ -176,13 +171,15 @@ func startSynctestWsServerWithListener(
 		},
 	}
 	tb.Cleanup(func() {
+		// Close everything before the bubble ends, so that no goroutine is left
+		// blocked: newServer's own cleanup would run too late.
 		_ = srv.Close()
 		s.Close()
 		httpClient.CloseIdleConnections()
 		synctest.Wait()
 	})
 
-	return srv, u.String(), httpClient
+	return srv, wsURL(tb, s.URL, ""), httpClient
 }
 
 func assertClosed(tb testing.TB, ws *websocket.Conn) {
@@ -194,13 +191,13 @@ func assertClosed(tb testing.TB, ws *websocket.Conn) {
 	}
 }
 
-func testWs(tb testing.TB, f http.Handler, URL string) {
+func testWs(tb testing.TB, f http.Handler, rawURL string) {
 	tb.Helper()
 
 	s := httptest.NewServer(f)
 	tb.Cleanup(s.Close)
 
-	ws := dialAndReadConfig(tb, wsURL(tb, s.URL, URL))
+	ws := dialAndReadConfig(tb, wsURL(tb, s.URL, rawURL))
 	ctx := tb.Context()
 
 	// Check the content of 2 consecutive payloads.
@@ -238,16 +235,14 @@ func testWs(tb testing.TB, f http.Handler, URL string) {
 }
 
 func TestWsCantUpgrade(t *testing.T) {
-	url := "http://example.com/debug/statsviz/ws"
+	t.Parallel()
 
-	req := httptest.NewRequest("GET", url, nil)
+	req := httptest.NewRequest("GET", "http://example.com/debug/statsviz/ws", nil)
 	w := httptest.NewRecorder()
-	srv := newServer(t)
-	defer srv.Close()
-	srv.Ws()(w, req)
+	newServer(t).Ws()(w, req)
 
-	if w.Result().StatusCode != http.StatusUpgradeRequired {
-		t.Errorf("responded %v to %q with non-websocket-upgradable conn, want %v", w.Result().StatusCode, url, http.StatusUpgradeRequired)
+	if got := w.Result().StatusCode; got != http.StatusUpgradeRequired {
+		t.Errorf("plain HTTP request: status = %v, want %v", got, http.StatusUpgradeRequired)
 	}
 }
 
@@ -563,17 +558,20 @@ func TestZeroValueServer(t *testing.T) {
 	})
 }
 
-func testRegister(t *testing.T, f http.Handler, baseURL string) {
-	testIndex(t, f, baseURL)
-	ws := strings.TrimRight(baseURL, "/") + "/ws"
-	testWs(t, f, ws)
+func testRegister(tb testing.TB, f http.Handler, baseURL string) {
+	tb.Helper()
+
+	testIndex(tb, f, baseURL)
+	testWs(tb, f, strings.TrimRight(baseURL, "/")+"/ws")
 }
+
+var registerDefaultMux sync.Once
 
 func TestRegister(t *testing.T) {
 	t.Run("option error", func(t *testing.T) {
 		wantErr := errors.New("option failed")
 		err := Register(http.NewServeMux(), func(*Server) error { return wantErr })
-		if err != wantErr {
+		if !errors.Is(err, wantErr) {
 			t.Fatalf("Register() error = %v, want %v", err, wantErr)
 		}
 	})
@@ -581,10 +579,9 @@ func TestRegister(t *testing.T) {
 	t.Run("defaultmux", func(t *testing.T) {
 		t.Parallel()
 
-		mux := http.DefaultServeMux
-
-		Register(mux)
-		testRegister(t, mux, "http://example.com/debug/statsviz/")
+		// Registering twice on the same mux panics, which -count > 1 would do.
+		registerDefaultMux.Do(func() { Register(http.DefaultServeMux) })
+		testRegister(t, http.DefaultServeMux, "http://example.com/debug/statsviz/")
 	})
 
 	t.Run("default", func(t *testing.T) {
@@ -602,6 +599,7 @@ func TestRegister(t *testing.T) {
 		mux := http.NewServeMux()
 
 		var srv Server
+		defer srv.Close()
 		srv.Register(mux)
 		testRegister(t, mux, "http://example.com/debug/statsviz/")
 	})
