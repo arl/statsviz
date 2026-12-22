@@ -135,7 +135,9 @@ func (s *Server) init(opts ...Option) error {
 
 	ctx, cancel := context.WithCancel(context.Background())
 	s.cancel = cancel
-	s.clients = newClients(ctx, s.plots.Config())
+	cfg := s.plots.Config()
+	cfg.SendInterval = s.interval.Milliseconds()
+	s.clients = newClients(ctx, cfg)
 
 	// Collect metrics.
 	go func() {
@@ -190,7 +192,9 @@ func (s *Server) Close() error {
 type Option func(*Server) error
 
 // SendFrequency changes the interval between successive acquisitions of metrics
-// and their sending to the user interface. The default interval is one second.
+// and their sending to the user interface. The default interval is one second,
+// which suits most uses. Intervals below 100ms make the user interface
+// expensive.
 func SendFrequency(intv time.Duration) Option {
 	return func(s *Server) error {
 		if intv <= 0 {

@@ -9,6 +9,9 @@ type (
 		// is just made of timestamps with no associated value, each of which
 		// gets plotted as a vertical line over another plot.
 		Events []string `json:"events"`
+		// SendInterval is the time between two sets of metrics, in
+		// milliseconds.
+		SendInterval int64 `json:"sendInterval"`
 	}
 
 	Scatter struct {
