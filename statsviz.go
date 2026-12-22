@@ -186,7 +186,9 @@ func (s *Server) Close() error {
 type Option func(*Server) error
 
 // SendFrequency changes the interval between successive acquisitions of metrics
-// and their sending to the user interface. The default interval is one second.
+// and their sending to the user interface. The default interval is one second,
+// which suits most uses. Intervals below 100ms make the user interface
+// expensive.
 func SendFrequency(intv time.Duration) Option {
 	return func(s *Server) error {
 		if intv <= 0 {
