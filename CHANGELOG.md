@@ -1,5 +1,6 @@
 Unreleased
 ==============
+  * UI: time ranges show that duration of data whatever the send frequency (#235)
   * UI: draw plots with uPlot instead of Plotly:
     - ~10x smaller assets (160kB instead of 1.4MB)
     - much faster rendering, even with all plots visible

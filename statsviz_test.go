@@ -586,3 +586,22 @@ func TestRegister(t *testing.T) {
 		}
 	})
 }
+
+// The user interface needs the send interval to turn a time range into samples.
+func TestWsConfigSendInterval(t *testing.T) {
+	t.Parallel()
+	_, url := startTestWsServer(t, SendFrequency(100*time.Millisecond))
+	ws := dialWs(t, url, nil)
+
+	var msg struct {
+		Data struct {
+			SendInterval int64 `json:"sendInterval"`
+		} `json:"data"`
+	}
+	if err := wsjson.Read(t.Context(), ws, &msg); err != nil {
+		t.Fatalf("failed reading config from websocket: %v", err)
+	}
+	if got := msg.Data.SendInterval; got != 100 {
+		t.Errorf("config sendInterval = %d ms, want 100", got)
+	}
+}

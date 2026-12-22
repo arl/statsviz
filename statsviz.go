@@ -136,7 +136,9 @@ func (s *Server) init(opts ...Option) error {
 
 	ctx, cancel := context.WithCancel(context.Background())
 	s.cancel = cancel
-	s.clients = newClients(ctx, s.plots.Config())
+	cfg := s.plots.Config()
+	cfg.SendInterval = s.interval.Milliseconds()
+	s.clients = newClients(ctx, cfg)
 
 	// Collect metrics.
 	go func() {
