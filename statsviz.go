@@ -48,7 +48,6 @@ import (
 	"strconv"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"time"
 
 	"github.com/coder/websocket"
@@ -241,20 +240,21 @@ func parseBoolEnv(name string) bool {
 	return val
 }
 
-var debug atomic.Bool
+// debug reports whether the STATSVIZ_DEBUG environment variable enables debug
+// mode: debug logging, and WebSocket connections from any origin.
+var debug = sync.OnceValue(func() bool {
+	return parseBoolEnv("STATSVIZ_DEBUG")
+})
 
 func dbglog(format string, args ...any) {
-	if debug.Load() {
+	if debug() {
 		fmt.Fprintf(os.Stderr, "statsviz: "+format+"\n", args...)
 	}
 }
 
 var wsAcceptOptions = sync.OnceValue(func() *websocket.AcceptOptions {
-	dbg := parseBoolEnv("STATSVIZ_DEBUG")
-	debug.Store(dbg)
-
 	// Allow all origins in debug mode.
-	return &websocket.AcceptOptions{InsecureSkipVerify: dbg}
+	return &websocket.AcceptOptions{InsecureSkipVerify: debug()}
 })
 
 // Ws returns the WebSocket handler used by Statsviz to send application

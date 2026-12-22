@@ -276,7 +276,7 @@ func TestWsDebug(t *testing.T) {
 		ws := dialWs(t, rawURL, &websocket.DialOptions{
 			HTTPHeader: http.Header{"Origin": {"http://cross-origin.example.com"}},
 		})
-		if !debug.Load() {
+		if !debug() {
 			t.Fatal("debug logging was not enabled by STATSVIZ_DEBUG")
 		}
 		var cfg map[string]any
@@ -521,10 +521,6 @@ func checkClientsCount(tb testing.TB, c *clients, want int) {
 }
 
 func TestClientsBroadcastDropsMessageForSlowClient(t *testing.T) {
-	wasDebug := debug.Load()
-	debug.Store(true)
-	t.Cleanup(func() { debug.Store(wasDebug) })
-
 	ch := make(chan []byte)
 	c := newClients(context.Background(), nil)
 	c.m[new(websocket.Conn)] = ch
