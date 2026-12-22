@@ -104,7 +104,7 @@ func (c *clients) add(conn *websocket.Conn) {
 // messages: receiving one closes the connection with StatusPolicyViolation.
 func drainReads(ctx context.Context, conn *websocket.Conn) {
 	// Avoid conn.CloseRead: on unexpected messages it calls Close, which waits up
-	// to 15s for the CloseRead goroutine to exit (coder/websocket v1.8.16).
+	// to 15s for the CloseRead goroutine to exit (as of coder/websocket v1.8.17).
 	_, _, err := conn.Reader(ctx)
 	if err == nil {
 		conn.Close(websocket.StatusPolicyViolation, "unexpected data message")

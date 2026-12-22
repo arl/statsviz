@@ -27,16 +27,16 @@
 //
 // # Advanced usage:
 //
-// If you want more control over Statsviz HTTP handlers, for examples if:
+// If you want more control over Statsviz HTTP handlers, for example if:
 //   - you're using some HTTP framework
 //   - you want to place Statsviz handler behind some middleware
 //
 // then use [NewServer] to obtain a [Server] instance. Both the [Server.Index] and
-// [Server.Ws]() methods return [http.HandlerFunc].
+// [Server.Ws] methods return [http.HandlerFunc].
 //
-//	srv, err := statsviz.NewServer(); // Create server or handle error
-//	srv.Index()                       // UI (dashboard) http.HandlerFunc
-//	srv.Ws()                          // Websocket http.HandlerFunc
+//	srv, err := statsviz.NewServer() // Create server or handle error
+//	srv.Index()                      // UI (dashboard) http.HandlerFunc
+//	srv.Ws()                         // WebSocket http.HandlerFunc
 package statsviz
 
 import (
@@ -104,7 +104,7 @@ type Server struct {
 // NewServer constructs a new Statsviz Server with the provided options, or the
 // default settings.
 //
-// Note that once the server is created, its HTTP handlers needs to be registered
+// Note that once the server is created, its HTTP handlers need to be registered
 // with some HTTP server. You can either use the Register method or register yourself
 // the Index and Ws handlers.
 func NewServer(opts ...Option) (*Server, error) {
@@ -194,7 +194,7 @@ type Option func(*Server) error
 func SendFrequency(intv time.Duration) Option {
 	return func(s *Server) error {
 		if intv <= 0 {
-			return fmt.Errorf("frequency must be a positive integer")
+			return fmt.Errorf("send frequency must be positive")
 		}
 		s.interval = intv
 		return nil
@@ -210,7 +210,7 @@ func Root(path string) Option {
 	}
 }
 
-// TimeseriesPlot adds a new time series plot to Statsviz. This options can
+// TimeseriesPlot adds a new time series plot to Statsviz. This option can
 // be added multiple times.
 func TimeseriesPlot(tsp TimeSeriesPlot) Option {
 	return func(s *Server) error {
@@ -221,7 +221,7 @@ func TimeseriesPlot(tsp TimeSeriesPlot) Option {
 
 // Index returns the index handler, which responds with the Statsviz user
 // interface HTML page. By default, the handler is served at the path specified
-// by the root. Use [WithRoot] to change the path.
+// by the root. Use [Root] to change the path.
 func (s *Server) Index() http.HandlerFunc {
 	s.initZero()
 
