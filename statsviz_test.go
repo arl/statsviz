@@ -538,6 +538,35 @@ func TestClientsBroadcastDropsMessageForSlowClient(t *testing.T) {
 	}
 }
 
+func TestZeroValueServer(t *testing.T) {
+	t.Parallel()
+
+	t.Run("index", func(t *testing.T) {
+		t.Parallel()
+
+		var srv Server
+		defer srv.Close()
+		testIndex(t, srv.Index(), "http://example.com/debug/statsviz/")
+	})
+
+	t.Run("ws", func(t *testing.T) {
+		t.Parallel()
+
+		var srv Server
+		defer srv.Close()
+		testWs(t, srv.Ws(), "http://example.com/debug/statsviz/ws")
+	})
+
+	t.Run("close", func(t *testing.T) {
+		t.Parallel()
+
+		var srv Server
+		if err := srv.Close(); err != nil {
+			t.Fatalf("Close() = %v, want nil", err)
+		}
+	})
+}
+
 func testRegister(t *testing.T, f http.Handler, baseURL string) {
 	testIndex(t, f, baseURL)
 	ws := strings.TrimRight(baseURL, "/") + "/ws"

@@ -162,13 +162,18 @@ func (s *Server) init(opts ...Option) error {
 	return nil
 }
 
+// initZero initializes a zero-value Server with the default options.
+func (s *Server) initZero() {
+	if s.plots == nil {
+		s.init() // can't fail without options
+	}
+}
+
 // Register registers the Statsviz HTTP handlers on the provided mux.
 //
 // Register must be called once per application.
 func (s *Server) Register(mux *http.ServeMux) {
-	if s.plots == nil {
-		s.init()
-	}
+	s.initZero()
 
 	mux.Handle(s.root+"/", s.Index())
 	mux.HandleFunc(s.root+"/ws", s.Ws())
@@ -176,7 +181,9 @@ func (s *Server) Register(mux *http.ServeMux) {
 
 // Close releases all resources used by the Server.
 func (s *Server) Close() error {
-	s.cancel()
+	if s.cancel != nil {
+		s.cancel()
+	}
 	return nil
 }
 
@@ -217,6 +224,8 @@ func TimeseriesPlot(tsp TimeSeriesPlot) Option {
 // interface HTML page. By default, the handler is served at the path specified
 // by the root. Use [WithRoot] to change the path.
 func (s *Server) Index() http.HandlerFunc {
+	s.initZero()
+
 	dist := http.FileServerFS(static.Assets())
 	return http.StripPrefix(s.root+"/", dist).ServeHTTP
 }
@@ -252,6 +261,8 @@ var wsAcceptOptions = sync.OnceValue(func() *websocket.AcceptOptions {
 // metrics. The underlying net.Conn is used to upgrade the HTTP server
 // connection to the WebSocket protocol.
 func (s *Server) Ws() http.HandlerFunc {
+	s.initZero()
+
 	return func(w http.ResponseWriter, r *http.Request) {
 		// Refuse connections once the server is closed, before upgrading them.
 		// Otherwise the UI sees the WebSocket open, which resets its reconnection
